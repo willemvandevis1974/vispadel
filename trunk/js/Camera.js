@@ -17,6 +17,7 @@ export default class Camera {
   #view;
   #layoutOptions = {};
   #phone = false;
+  #phonePortrait = false;
   constructor(view = new CourtView()) { this.#view = view; }
   get viewSign() { return this.#view.sign; }
   get phoneLayout() { return this.#phone; }
@@ -25,7 +26,7 @@ export default class Camera {
     ball = { ...this.#view.vector(ball), z: ball.z };
     this.#landing = MathUtils.damp(this.#landing, landing ? 1 : 0, 3.5, dt);
     const layout = GameLayout.measure(this.#width, this.#height, this.#layoutOptions);
-    this.#setPhoneView(layout.phone);
+    this.#setPhoneView(layout.phone, Boolean(layout.portrait));
     const area = { x: MathUtils.lerp(layout.viewport.x, layout.welcome.x, this.#landing),
       y: layout.viewport.y, width: MathUtils.lerp(layout.viewport.width, layout.welcome.width, this.#landing),
       height: layout.viewport.height };
@@ -39,7 +40,8 @@ export default class Camera {
     const availableHeight = area.height;
     // Fit the actual projected enclosure, including its upper corners, at every aspect ratio.
     const points = [];
-    for (const x of [-5.6, 5.6]) for (const y of [-10.6, 10.6]) for (const z of [0, layout.phone ? 6.2 : 4.2]) points.push(this.#normalized(x, y, z));
+    const halfWidth = layout.phone ? 5.12 : 5.6, halfLength = layout.phone ? 10.12 : 10.6;
+    for (const x of [-halfWidth, halfWidth]) for (const y of [-halfLength, halfLength]) for (const z of [0, layout.phone ? 6.2 : 4.2]) points.push(this.#normalized(x, y, z));
     const xs = points.map(p => p.x), ys = points.map(p => p.y);
     const spanX = Math.max(...xs) - Math.min(...xs), spanY = Math.max(...ys) - Math.min(...ys);
     this.#scale = Math.min(availableWidth / spanX, availableHeight / spanY);
@@ -47,12 +49,12 @@ export default class Camera {
     this.#pan.x = MathUtils.clamp(ball.x / 5, -1, 1) * Math.min(this.#width * .009, Math.max(0, area.width - spanX * this.#scale) * .1) * weight;
     this.#pan.y = MathUtils.clamp(ball.y / 10, -1, 1) * Math.min(this.#height * .005, Math.max(0, area.height - spanY * this.#scale) * .1) * weight;
   }
-  #setPhoneView(phone) {
-    if (phone === this.#phone) return;
-    this.#phone = phone;
+  #setPhoneView(phone, portrait) {
+    if (phone === this.#phone && portrait === this.#phonePortrait) return;
+    this.#phone = phone; this.#phonePortrait = portrait;
     if (phone) {
       // A near-central view gives a long court more room on a portrait screen.
-      this.#eye = { x: 2.5, y: -32, z: 30 };
+      this.#eye = portrait ? { x: 0, y: -28, z: 44 } : { x: 2.5, y: -32, z: 30 };
       const horizontal = Math.hypot(this.#eye.x, this.#eye.y), length = Math.hypot(horizontal, this.#eye.z);
       this.#right = { x: -this.#eye.y / horizontal, y: this.#eye.x / horizontal, z: 0 };
       this.#forward = { x: -this.#eye.x / length, y: -this.#eye.y / length, z: -this.#eye.z / length };

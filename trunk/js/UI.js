@@ -59,7 +59,7 @@ export default class UI {
     });
     this.#get('again-button').addEventListener('click', () => this.#start());
     this.#get('restart-button').addEventListener('click', () => this.#start());
-    this.#get('menu-button').addEventListener('click', () => { this.#game.pause(); this.#openMenu(); });
+    for (const id of ['menu-button', 'phone-menu']) this.#get(id).addEventListener('click', () => { this.#game.pause(); this.#openMenu(); });
     this.#get('resume-button').addEventListener('click', () => this.#closeMenu());
     this.#get('menu-dialog').addEventListener('cancel', event => { event.preventDefault(); this.#closeMenu(); });
     this.#get('menu-dialog').addEventListener('close', () => {
@@ -80,6 +80,7 @@ export default class UI {
       this.#settings.set('volume', Number(event.target.value) / 100);
       if (Number(event.target.value) > 0) this.#settings.set('sound', true);
     });
+    this.#get('menu-sound').addEventListener('change', event => this.#settings.set('sound', event.target.value === 'on'));
     this.#get('sound-button').addEventListener('click', event => {
       this.#settings.set('sound', !this.#settings.get('sound'));
       event.currentTarget.blur(); this.#focusCourt();
@@ -144,6 +145,7 @@ export default class UI {
     this.#get('volume-setting').value = this.#settings.get('volume') * 100;
     this.#text('assistance-description', this.#description[assistance]);
     const muted = !this.#settings.get('sound');
+    this.#get('menu-sound').value = muted ? 'off' : 'on';
     this.#get('sound-button').classList.toggle('muted', muted);
     this.#get('sound-button').setAttribute('aria-pressed', String(muted));
     this.#get('sound-button').setAttribute('aria-label', muted ? 'Enable sound' : 'Mute sound');
@@ -179,6 +181,9 @@ export default class UI {
       this.#get(`serve-${team}`).classList.toggle('active', game.players[score.server]?.team === team && !finished);
     }
     this.#get('score-wrap').setAttribute('aria-label', `Score. Reef Club ${score.pointText(0)}, Tidebreakers ${score.pointText(1)}. Games ${score.games.join(' to ')}. Sets ${score.sets.join(' to ')}.`);
+    this.#text('phone-score-points', `${score.pointText(0)} : ${score.pointText(1)}`);
+    this.#text('phone-score-detail', arcade ? 'ARCADE' : `G ${score.games.join('–')} · S ${score.sets.join('–')}`);
+    this.#get('phone-score').setAttribute('aria-label', this.#get('score-wrap').getAttribute('aria-label'));
     const message = game.message;
     this.#show('point-toast', Boolean(message) && !finished);
     if (message) {

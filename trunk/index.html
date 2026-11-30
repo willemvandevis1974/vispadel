@@ -77,7 +77,15 @@
 
     <div class="touch-controls" id="touch-controls" hidden>
       <div class="touch-move"><div id="touch-stick" class="touch-stick" aria-label="Drag to move. While holding Hit, drag to aim."><span></span></div><span id="touch-stick-label">MOVE</span></div>
-      <p class="touch-instruction" id="touch-instruction">Move into position.<br>Hold HIT, aim, release.</p>
+      <div class="touch-center">
+        <div class="phone-score" id="phone-score" aria-label="Score">
+          <span class="phone-score-label">YOU · THEM</span>
+          <strong id="phone-score-points">0 : 0</strong>
+          <span id="phone-score-detail">ARCADE</span>
+        </div>
+        <button class="phone-menu" id="phone-menu" type="button" aria-label="Open game menu" aria-haspopup="dialog">MENU</button>
+        <p class="touch-instruction" id="touch-instruction">Move into position.<br>Hold HIT, aim, release.</p>
+      </div>
       <div class="touch-hits"><button id="touch-hit" type="button" aria-label="Hold to stop and aim. Release to hit."><strong id="touch-hit-label">HIT</strong><span id="touch-hit-intent">HOLD TO AIM</span></button></div>
     </div>
     <section class="finish-panel" id="finish-panel" hidden aria-label="Game result"><span class="eyebrow">THE FINAL WHISTLE, BUT BUBBLIER</span><h2 id="finish-title">The reef is yours.</h2><p id="finish-detail"></p><div class="finish-stats"><span><b id="finish-rallies">0</b>POINTS PLAYED</span><span><b id="finish-rally">0</b>LONGEST RALLY</span><span><b id="finish-hits">0</b>RACKET CONTACTS</span></div><button id="again-button" class="primary-button">Back in the water <span class="play-symbol">▶</span></button></section>
@@ -93,7 +101,8 @@
       <p class="setting-description">Off by default: the ball passes through every fish. Turn on to make body hits lose the point. Applies immediately and is saved.</p>
       <label class="setting-label" for="court-view">COURT VIEW</label><select id="court-view"><option value="ends">Follow changes of ends</option><option value="near">Keep my team near</option></select>
       <p class="setting-description" id="court-view-description">Keep your team on the close side of the screen, with movement and aiming following the view.</p>
-      <div class="volume-setting"><label for="volume-setting">UNDERWATER SOUND</label><input id="volume-setting" type="range" min="0" max="100" value="65" aria-label="Sound volume"></div>
+      <label class="setting-label" for="menu-sound">SOUND</label><select id="menu-sound"><option value="on">On</option><option value="off">Muted</option></select>
+      <div class="volume-setting"><label for="volume-setting">VOLUME</label><input id="volume-setting" type="range" min="0" max="100" value="65" aria-label="Sound volume"></div>
       <label class="setting-label" for="menu-mode">NEXT GAME</label><select id="menu-mode"><option value="arcade">Arcade · race to 11, win by two</option><option value="match">Match · best of three sets</option></select>
       <label class="setting-label" for="menu-side">YOUR SIDE · NEXT GAME</label><select id="menu-side"><option value="right">Right · facing the net</option><option value="left">Left · facing the net</option></select>
       <button id="resume-button" class="primary-button">Back to the court <span class="play-symbol">▶</span></button>

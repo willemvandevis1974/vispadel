@@ -219,8 +219,8 @@ try {
     if(layout.sideRails)check('Score and tools stay beside the court viewport',info.right<=layout.viewport.x+.1&&tools.left>=layout.viewport.x+layout.viewport.width-.1);
     check('Scoreboard content fits its side area',d.querySelector('#score-wrap').scrollWidth<=d.querySelector('#score-wrap').clientWidth+1);
     check('Gameplay has no information bar below the court',w.getComputedStyle(d.querySelector('.bottom-bar')).display==='none');
-    const menu=d.querySelector('#menu-button').getBoundingClientRect();
-    check('Top-right menu stays on screen',menu.left>=0&&menu.right<=w.innerWidth&&menu.top>=0&&menu.bottom<=w.innerHeight);
+    const menu=d.querySelector(layout.phone?'#phone-menu':'#menu-button').getBoundingClientRect();
+    check('Game menu stays on screen',menu.left>=0&&menu.right<=w.innerWidth&&menu.top>=0&&menu.bottom<=w.innerHeight);
     check('Charge meter has been removed from the right side',!d.querySelector('#charge-meter')&&!d.querySelector('#game-tools [role="progressbar"]'));
     report.playingLayout={viewport:[w.innerWidth,w.innerHeight],court:layout.viewport,info:{left:info.left,right:info.right},tools:{left:tools.left,right:tools.right}};
     if(parameters.get('scene')==='mobile'){
@@ -233,6 +233,12 @@ try {
       check('Phone keeps the human near',game.keepTeamNear&&game.players[0].y*game.viewSign<0);
       check('Phone guide describes HIT and joystick',d.querySelector('#guide-space').textContent.includes('HIT')&&d.querySelector('#guide-movement').textContent.includes('joystick'));
       check('Phone uses a single shot button',!d.querySelector('#touch-attack')&&!d.querySelector('#touch-defense')&&Boolean(d.querySelector('#touch-hit')));
+      const phoneScore=d.querySelector('#phone-score').getBoundingClientRect();
+      check('Phone score stays visible without covering the court',visible(phoneScore)&&!overlaps(phoneScore));
+      if(layout.portrait)check('Score and menu sit between the thumbs',phoneScore.left>=stick.right&&phoneScore.right<=hitButton.left&&menu.left>=stick.right&&menu.right<=hitButton.left);
+      check('Gameplay sound control is in the menu',w.getComputedStyle(d.querySelector('#sound-button')).display==='none'&&Boolean(d.querySelector('#menu-dialog #menu-sound'))&&Boolean(d.querySelector('#menu-dialog #volume-setting')));
+      check('Phone has no score header',w.getComputedStyle(d.querySelector('#score-wrap')).display==='none'&&layout.viewport.y===layout.insets.top+4);
+
       report.phoneControls={stick:{x:stick.x,y:stick.y,width:stick.width,height:stick.height},hit:{x:hitButton.x,y:hitButton.y,width:hitButton.width,height:hitButton.height}};
     }
 

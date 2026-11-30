@@ -16,14 +16,13 @@ export default class GameLayout {
     if (phone) {
       const { top = 0, bottom = 0, left = 0, right = 0 } = insets;
       const portrait = height >= width;
-      const header = portrait ? 82 : 54;
-      const controlsHeight = portrait ? MathUtils.clamp(height * .19, 136, 176) : height - top - bottom - header;
-      const controls = { x: left + 12, y: portrait ? height - bottom - controlsHeight : top + header,
+      const controlsHeight = portrait ? MathUtils.clamp(width * .26, 88, 112) + 30 : height - top - bottom - 8;
+      const controls = { x: left + 12, y: portrait ? height - bottom - controlsHeight : top + 4,
         width: width - left - right - 24, height: controlsHeight };
-      const viewport = portrait ? { x: left + 8, y: top + header + 8,
-        width: width - left - right - 16, height: Math.max(100, controls.y - top - header - 20) } :
-        { x: left + 126, y: top + header, width: Math.max(100, width - left - right - 252),
-          height: Math.max(100, height - top - bottom - header - 10) };
+      const viewport = portrait ? { x: left + 4, y: top + 4,
+        width: width - left - right - 8, height: Math.max(100, controls.y - top - 8) } :
+        { x: left + 126, y: top + 4, width: Math.max(100, width - left - right - 252),
+          height: Math.max(100, height - top - bottom - 8) };
       return { phone, portrait, viewport, welcome: { ...viewport }, controls, insets: { top, bottom, left, right },
         padding: 12, sideRails: false, compact: true,
         left: { x: left + 12, width: width - left - right - 156 }, right: { x: width - right - 132, width: 120 } };

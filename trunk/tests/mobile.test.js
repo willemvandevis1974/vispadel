@@ -130,14 +130,15 @@ test('touch preparation stops actual player momentum and stays planted through a
   assert.ok(player.x > x); input.dispose();
 });
 
-test('phone camera keeps the enclosure clear of header and thumb areas with safe-area insets', () => {
+test('phone camera fills the available space while keeping the enclosure clear of thumb areas and safe-area insets', () => {
   for (const [width, height] of [[320, 568], [375, 667], [390, 844], [430, 932], [844, 390], [568, 320]]) {
     for (const insets of [{}, { top: height > width ? 47 : 0, bottom: height > width ? 34 : 21, left: height > width ? 0 : 47, right: height > width ? 0 : 47 }]) {
       const options = { touch: true, insets }, layout = GameLayout.measure(width, height, options);
       assert.equal(layout.phone, true); assert.equal(layout.sideRails, false);
+      assert.equal(layout.viewport.y, (insets.top ?? 0) + 4, 'Gameplay must not reserve a header strip.');
       const area = layout.viewport, camera = new Camera(); camera.resize(width, height, options);
       camera.update({ x: 4, y: 9, z: 5 }, 10, false);
-      for (const x of [-5.6, 5.6]) for (const y of [-10.6, 10.6]) for (const z of [0, 4.2, 6.2]) {
+      for (const x of [-5.1, 5.1]) for (const y of [-10.1, 10.1]) for (const z of [0, 4.2, 6.2]) {
         const p = camera.project(x, y, z);
         assert.ok(p.x >= area.x - .1 && p.x <= area.x + area.width + .1 && p.y >= area.y - .1 && p.y <= area.y + area.height + .1,
           JSON.stringify({ width, height, insets, p, area }));
@@ -157,4 +158,14 @@ test('desktop and tablet sizes keep desktop framing, and touch capability alone 
     for (const point of [[0, 0, 0], [-5, -10, 4], [5, 10, 0]]) assert.deepEqual(after.project(...point), before.project(...point));
   }
   for (const [width, height] of [[390, 844], [844, 390]]) assert.equal(GameLayout.measure(width, height).phone, false);
+});
+
+test('portrait framing gives the actual court most of the phone screen without a header', () => {
+  const camera = new Camera(); camera.resize(390, 844, { touch: true });
+  camera.update({ x: 0, y: 0, z: 1 }, 10, false);
+  const points = [];
+  for (const x of [-5, 5]) for (const y of [-10, 10]) for (const z of [0, 4]) points.push(camera.project(x, y, z));
+  const width = Math.max(...points.map(p => p.x)) - Math.min(...points.map(p => p.x));
+  const height = Math.max(...points.map(p => p.y)) - Math.min(...points.map(p => p.y));
+  assert.ok(width > 340 && height > 550, JSON.stringify({ width, height }));
 });

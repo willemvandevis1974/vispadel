@@ -73,7 +73,7 @@ test('phone UI serves and aims through real touch bindings, shows charge and can
   assert.equal(game.players[0].x, x); assert.equal(get('touch-stick-label').textContent, 'AIM');
   pointer('touch-stick', 'pointermove', 2, 50, 18); advance(.1);
   assert.equal(get('touch-hit-intent').textContent, 'ATTACK');
-  get('menu-button').click();
+  get('phone-menu').click();
   assert.equal(game.paused, true); assert.equal(game.input.touchActive, false); assert.equal(game.input.charge, 0);
   pointer('touch-hit', 'pointerup', 3); get('resume-button').click(); advance(.1);
   assert.equal(game.players[0].pending, null); assert.equal(game.input.preparing, false);
@@ -104,4 +104,32 @@ test('desktop UI retains keyboard guidance and its existing court layout', () =>
   assert.equal(game.phoneLayout, false); assert.equal(get('game-shell').classList.contains('phone-layout'), false);
   assert.ok(get('game-shell').classList.contains('side-rails')); assert.match(get('guide-movement').textContent, /Space stops you/);
   assert.equal(get('court-view').disabled, false); game.dispose();
+});
+
+test('the phone control-area score follows Arcade and Match scoring, including games and sets', () => {
+  const { game, get, advance } = harness();
+  game.start('arcade'); game.score.award(0); advance(.2);
+  assert.equal(get('phone-score-points').textContent, '1 : 0');
+  assert.equal(get('phone-score-detail').textContent, 'ARCADE');
+  game.start('match'); game.score.award(0); advance(.2);
+  assert.equal(get('phone-score-points').textContent, '15 : 0');
+  assert.equal(get('phone-score-detail').textContent, 'G 0–0 · S 0–0');
+  for (let i = 0; i < 3; i++) game.score.award(0);
+  advance(.2);
+  assert.equal(get('phone-score-points').textContent, '0 : 0');
+  assert.equal(get('phone-score-detail').textContent, 'G 1–0 · S 0–0');
+  assert.match(get('phone-score').getAttribute('aria-label'), /Games 1 to 0/);
+  game.dispose();
+});
+
+test('the phone menu exposes mute and volume, while desktop sound toggling stays synchronized', () => {
+  const { game, settings, get } = harness();
+  get('play-button').click(); get('phone-menu').click();
+  assert.equal(game.paused, true); assert.equal(get('menu-dialog').open, true);
+  get('menu-sound').value = 'off'; get('menu-sound').dispatchEvent(new Event('change'));
+  assert.equal(settings.get('sound'), false); assert.equal(get('sound-button').getAttribute('aria-pressed'), 'true');
+  get('volume-setting').value = '80'; get('volume-setting').dispatchEvent(new Event('input'));
+  assert.equal(settings.get('volume'), .8); assert.equal(settings.get('sound'), true); assert.equal(get('menu-sound').value, 'on');
+  get('sound-button').click(); assert.equal(settings.get('sound'), false); assert.equal(get('menu-sound').value, 'off');
+  get('resume-button').click(); assert.equal(game.paused, false); game.dispose();
 });
