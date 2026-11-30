@@ -8,8 +8,7 @@ export default class UI {
   #layoutMode;
   #description = {
     precise: 'Short timing window, close racket reach, and manual aim. No landing marker.',
-    balanced: 'A modest timing window, forgiving reach, and gentle help keeping shots in.',
-    relaxed: 'A wider timing window, longer reach, and stronger aim help. You still walk to every ball.'
+    balanced: 'A modest timing window, forgiving reach, and gentle help keeping shots in.'
   };
   constructor(game, settings) {
     this.#game = game; this.#settings = settings;

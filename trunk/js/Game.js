@@ -261,9 +261,12 @@ export default class Game {
     if (!pending || !this.#ball.active || this.#ball.age < .18) return;
     const config = ShotSelector.ASSISTANCE[player.controller.kind === 'ai' ? 'balanced' : this.#settings.get('assistance')];
     const distance = MathUtils.distance(player, this.#ball);
-    if (distance > config.reach || this.#ball.z < .12 || this.#ball.z > ShotSelector.MAX_CONTACT_HEIGHT) return;
+    if (distance > config.reach || this.#ball.z < .12) return;
     const end = this.#score.end(player.team);
     if (this.#ball.y * end < -.65) return;
+    const difficulty = this.#settings.get('aiDifficulty');
+    if (this.#shots.shouldWaitForFinish(player, this.#ball, this.#rules, pending, end, difficulty)) return;
+    if (this.#ball.z > ShotSelector.contactHeightLimit(player, this.#ball, this.#rules, pending, end, 23, difficulty)) return;
     // Take the context before hit() resets wall and bounce history.
     const afterGlass = this.#rules.wallRebound;
     const shot = this.#shots.choose(player, this.#ball, this.#rules, pending, end,
@@ -274,7 +277,8 @@ export default class Game {
     if (result) { this.#resolve(result); return; }
     this.#ball.launch(shot.velocity, shot.spin);
     this.#stats.hits++; this.#stats.rally++; this.#stats.bestRally = Math.max(this.#stats.bestRally, this.#stats.rally);
-    this.#lastShot = { name: shot.name, player: player.name, playerId: player.id, family: shot.family, quality: shot.quality, afterGlass, time: this.#time };
+    this.#lastShot = { name: shot.name, player: player.name, playerId: player.id, family: shot.family, quality: shot.quality,
+      finish: shot.finish ?? null, contactHeight: this.#ball.z, afterGlass, time: this.#time };
     this.#effect('racket', this.#ball.position); this.#planAge = 0;
     this.#emit('hit', this.#lastShot);
   }

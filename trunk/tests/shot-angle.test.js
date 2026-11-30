@@ -16,7 +16,7 @@ function drive(aimX, speed = 0, assistance = 'balanced', end = -1) {
 
 test('clean sideways and diagonal shots from the back offer 10–20% more angle at either end', () => {
   for (const end of [-1, 1]) for (const aim of [-1, -Math.SQRT1_2, .5, Math.SQRT1_2, 1]) {
-    for (const assistance of ['precise', 'balanced', 'relaxed']) {
+    for (const assistance of ['precise', 'balanced']) {
       const shot = drive(aim, 0, assistance, end);
       const angle = Math.atan(Math.abs(shot.velocity.x / shot.velocity.y));
       const previousAngle = Math.atan(Math.abs(aim * 3.5) / (Math.abs(shot.target.y) + 5));
@@ -30,7 +30,7 @@ test('clean sideways and diagonal shots from the back offer 10–20% more angle 
 
 test('ordinary groundstrokes and volleys reach the mesh from central and crosscourt net positions', () => {
   for (const end of [-1, 1]) for (const side of [-1, 1]) {
-    for (const assistance of ['precise', 'balanced', 'relaxed']) for (const x of [0, -side * 2.5]) {
+    for (const assistance of ['precise', 'balanced']) for (const x of [0, -side * 2.5]) {
       for (const depth of [1.5, 3.5]) for (const height of [.6, 1.3]) for (const bounces of [0, 1]) {
         const court = new Court(), score = new Scoreboard(), ball = new Ball(), events = [];
         if (end === 1) for (let i = 0; i < 4; i++) score.award(0);
@@ -86,7 +86,7 @@ test('the angle bonus fades with rushed contact and keeps analog aim proportiona
 
 test('well-positioned keyboard diagonals bounce legally then reach the side fence', () => {
   for (const end of [-1, 1]) for (const side of [-1, 1]) {
-    for (const assistance of ['precise', 'balanced', 'relaxed']) {
+    for (const assistance of ['precise', 'balanced']) {
       const court = new Court(), score = new Scoreboard(), ball = new Ball(), events = [];
       if (end === 1) for (let i = 0; i < 4; i++) score.award(0);
       const rules = new RallyRules(court, score);

@@ -84,6 +84,40 @@ test('qualifying finish opportunities show a distinct por tres/cuatro indicator 
   }
 });
 
+test('the finish indicator follows the extra metre in Easy and updates immediately with difficulty', () => {
+  for (const end of [-1, 1]) {
+    const { game, input, player, key } = charging(end, 'attack', .9);
+    player.place(0, end * 2.7); game.ball.place(.95, player.y, 3);
+    game.ball.launch({ x: 0, y: 0, z: 0 }); game.ball.advance(game.ball.position, game.ball.velocity, .3);
+    key('keydown', 'Space'); key('keydown', end < 0 ? 'KeyW' : 'KeyS'); input.poll(.9, end);
+    for (const difficulty of ['easy', 'medium', 'hard', 'easy']) {
+      game.settings.set('aiDifficulty', difficulty);
+      const indicator = ChargeIndicator.state(game);
+      const shot = new ShotSelector().choose(player, game.ball, game.rules, input.preview(end), end, 'balanced', { difficulty });
+      assert.equal(indicator.finishReady, difficulty === 'easy');
+      assert.equal(Boolean(shot.finish), indicator.finishReady);
+    }
+    input.dispose();
+  }
+});
+
+test('Easy readiness and the actual contact limit agree above the old height ceiling', () => {
+  const { game, input, player, key } = charging(-1, 'attack', .9);
+  player.place(0, -2.7); game.ball.place(.95, -2.7, 3.7);
+  game.ball.launch({ x: 0, y: 0, z: 0 }); game.ball.advance(game.ball.position, game.ball.velocity, .3);
+  key('keydown', 'Space'); key('keydown', 'KeyW'); input.poll(.9, -1);
+  const command = input.preview(-1);
+  for (const difficulty of ['easy', 'medium', 'hard']) {
+    game.settings.set('aiDifficulty', difficulty);
+    assert.equal(ChargeIndicator.state(game).finishReady, difficulty === 'easy');
+    assert.equal(ChargeIndicator.state(game).ready, difficulty === 'easy');
+    const ceiling = ShotSelector.contactHeightLimit(player, game.ball, game.rules, command, -1, 23, difficulty);
+    assert.equal(game.ball.z <= ceiling, difficulty === 'easy');
+  }
+  game.settings.set('aiDifficulty', 'easy'); game.ball.place(.95, -2.7, 4.2);
+  assert.equal(ChargeIndicator.state(game).finishReady, false); input.dispose();
+});
+
 test('serve power uses the safe-charge notch and turns coral on overcharge, then disappears on release', () => {
   const { game, input, key } = charging(-1, 'neutral', .6), planner = new ServePlanner();
   game.phase = 'serve'; game.serveToss = -1; planner.reset(2.65, -1);

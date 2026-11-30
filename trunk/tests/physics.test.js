@@ -18,6 +18,27 @@ test('horizontal ball speed visibly decreases through the water',()=>{
   const result=PhysicsWorld.trajectory({x:0,y:0,z:3},{x:4,y:12,z:5},1);
   assert.ok(result.velocity.y<9);assert.ok(result.velocity.x<3);
 });
+test('powered topspin redirects rebound energy upward without increasing the ordinary rebound energy',()=>{
+  for(const x of [-30,0,30])for(const y of [-40,10,40])for(const z of [-5,-20])for(const lift of [.1,.4,.6]){
+    const velocity={x,y,z},ordinary=PhysicsWorld.floorRebound(velocity,{top:5});
+    const powered=PhysicsWorld.floorRebound(velocity,{top:5,lift});
+    assert.ok(powered.z>ordinary.z);
+    assert.ok(Math.hypot(powered.x,powered.y)<Math.hypot(ordinary.x,ordinary.y));
+    assert.ok(Math.abs(Math.hypot(...Object.values(powered))-Math.hypot(...Object.values(ordinary)))<1e-10);
+    assert.ok(Math.hypot(...Object.values(powered))<=Math.hypot(x,y,z));
+  }
+});
+
+test('prediction and live physics use the same powered bounce and consume its lift on the first floor contact',()=>{
+  const {ball,rules,physics}=setup();
+  ball.place(0,-2,.2);ball.launch({x:1,y:-2,z:-3},{top:5,side:0,lift:.5});
+  const expected=physics.predict(ball,-1,1,0).find(sample=>Math.abs(sample.time-.2)<1e-8);
+  assert.ok(expected);assert.equal(ball.spin.lift,.5,'Prediction must leave the live shot intact.');
+  for(let i=0;i<24;i++)physics.step(ball,rules,1/120);
+  assert.equal(ball.spin.lift,undefined);
+  assert.ok(Math.abs(ball.x-expected.x)<.03&&Math.abs(ball.y-expected.y)<.03);
+  assert.ok(Math.abs(ball.z-expected.z)<.1,JSON.stringify({expected,actual:ball.snapshot()}));
+});
 test('back glass reverses the ball after a legal first floor bounce',()=>{
   const {ball,rules,physics}=setup();rules.floor(2,-8);ball.place(2,-9.94,1.5);ball.launch({x:0,y:-12,z:1});physics.step(ball,rules,1/120);
   assert.ok(ball.velocity.y>0);assert.equal(rules.result,null);assert.equal(rules.wallRebound,true);

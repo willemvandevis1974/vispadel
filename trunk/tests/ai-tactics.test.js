@@ -115,14 +115,14 @@ test('AI takes short balls directly rather than waiting for a back-glass rebound
   assert.equal(new InterceptionPlanner().choose([player],path,ball,-1).waitForBackGlass,false);
 });
 
-test('a prepared corner glass return is attempted even when the error roll would reject an ordinary contact',()=>{
-  for(const end of [-1,1])for(const sign of [-1,1])for(const z of [.8,2.2]){
+test('a prepared single or double glass return is attempted even when the error roll would reject an ordinary contact',()=>{
+  for(const glassContacts of [1,2])for(const end of [-1,1])for(const sign of [-1,1])for(const z of [.8,2.2]){
     const ai=new AIController(1972),ball=new Ball();
     const player={id:1,team:0,lane:-end*sign,x:sign*3.73,y:end*9.16,speed:0,velocity:{x:0,y:0}};
     ball.place(sign*4.45,end*9,z);ball.launch({x:-sign*3,y:-end*4,z:1});ball.advance(ball.position,ball.velocity,.4);
     const command=ai.sample({player,ball,end,phase:'rally',chaser:1,waitForBackGlass:false,
-      rules:{lastTeam:1,service:false,wallRebound:true,glassContacts:2},intercept:{x:sign*4.45,y:end*9,z}},1/120);
-    assert.ok(command.shot,JSON.stringify({end,sign,z,command}));
+      rules:{lastTeam:1,service:false,wallRebound:true,glassContacts},intercept:{x:sign*4.45,y:end*9,z}},1/120);
+    assert.ok(command.shot,JSON.stringify({glassContacts,end,sign,z,command}));
     assert.equal(command.shot.type,z<1.85?'defense':'attack');
   }
 });

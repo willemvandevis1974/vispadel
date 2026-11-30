@@ -46,9 +46,9 @@ test('lob rises higher than drive; smash and bajada travel faster downward',()=>
   assert.ok(Math.abs(smash.velocity.y)>Math.abs(bandeja.velocity.y));assert.ok(smash.velocity.z<bandeja.velocity.z);
 });
 test('assistance presets have strictly increasing reach and aim assistance',()=>{
-  const {precise,balanced,relaxed}=ShotSelector.ASSISTANCE;
-  assert.ok(precise.reach<balanced.reach&&balanced.reach<relaxed.reach);
-  assert.ok(precise.aimAssist<balanced.aimAssist&&balanced.aimAssist<relaxed.aimAssist);
+  const {precise,balanced}=ShotSelector.ASSISTANCE;
+  assert.ok(precise.reach<balanced.reach);
+  assert.ok(precise.aimAssist<balanced.aimAssist);
 });
 test('remote controller rejects stale commands and bounds untrusted movement',()=>{
   const controller=new RemoteController();assert.equal(controller.submit({sequence:4,move:{x:5,y:5},shot:{type:'attack',charge:9}}),true);
@@ -63,7 +63,17 @@ test('remote players can explicitly select a neutral shot',()=>{
 test('settings validate persisted values and safely tolerate blocked storage',()=>{
   const storage={getItem:()=>JSON.stringify({mode:'nonsense',assistance:'precise',volume:99}),setItem(){throw Error('blocked');}};
   const settings=new Settings(storage);assert.equal(settings.get('mode'),'arcade');assert.equal(settings.get('assistance'),'precise');assert.equal(settings.get('volume'),.65);
-  settings.set('assistance','relaxed');assert.equal(settings.get('assistance'),'relaxed');settings.set('mode','bad');assert.equal(settings.get('mode'),'arcade');
+  settings.set('assistance','balanced');assert.equal(settings.get('assistance'),'balanced');settings.set('mode','bad');assert.equal(settings.get('mode'),'arcade');
+});
+test('saved Relaxed assistance falls back to Balanced and preserves other preferences',()=>{
+  let saved=JSON.stringify({assistance:'relaxed',aiDifficulty:'hard',bodyHits:true,volume:.4});
+  const storage={getItem:()=>saved,setItem:(_key,value)=>{saved=value;}};
+  const settings=new Settings(storage);
+  assert.equal(settings.get('assistance'),'balanced');assert.equal(settings.get('aiDifficulty'),'hard');
+  assert.equal(settings.get('bodyHits'),true);assert.equal(settings.get('volume'),.4);
+  settings.set('sound',false);assert.equal(JSON.parse(saved).assistance,'balanced');
+  settings.set('assistance','precise');settings.set('assistance','relaxed');
+  assert.equal(new Settings(storage).get('assistance'),'precise');
 });
 test('body-hit faults default off, persist their toggle and reject invalid settings',()=>{
   let saved=null;

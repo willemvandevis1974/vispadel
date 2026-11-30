@@ -143,7 +143,7 @@ test('AI difficulty can be changed immediately in phone and desktop menus indepe
     for (const difficulty of ['easy', 'hard', 'medium']) {
       get('ai-difficulty').value = difficulty; get('ai-difficulty').dispatchEvent(new Event('change'));
       assert.equal(settings.get('aiDifficulty'), difficulty); assert.equal(game.score, score);
-      assert.equal(settings.get('assistance'), 'relaxed'); assert.equal(game.paused, true);
+      assert.equal(settings.get('assistance'), 'balanced'); assert.equal(game.paused, true);
       assert.match(get('ai-difficulty-description').textContent, /Applies immediately to all AI fish/);
     }
     get('resume-button').click(); assert.equal(game.paused, false); game.dispose();

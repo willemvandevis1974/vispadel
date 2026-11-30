@@ -19,12 +19,13 @@ export default class ChargeIndicator {
     const overhit = serving && charge > serve.safeCharge;
     let threshold = serving ? serve.safeCharge : type === 'attack' ? ShotSelector.SMASH_CHARGE : null;
     const ball = game.ball, rules = game.rules;
+    const heightLimit = ShotSelector.contactHeightLimit(player, ball, rules, intent, end, 23, game.settings.get('aiDifficulty'));
     const ready = type === 'attack' && charge > ShotSelector.SMASH_CHARGE && ball.active && ball.age >= .18 &&
-      ball.z >= ShotSelector.HIGH_CONTACT && ball.z <= ShotSelector.MAX_CONTACT_HEIGHT && !rules.wallRebound &&
+      ball.z >= ShotSelector.HIGH_CONTACT && ball.z <= heightLimit && !rules.wallRebound &&
       rules.lastTeam !== player.team && (!rules.service || (rules.landed && rules.receiver === player.id)) &&
       ball.y * end >= -.65 && MathUtils.distance(player, ball) <= ShotSelector.ASSISTANCE[game.settings.get('assistance')].reach;
     const wallDefense = !serving && ShotIntent.isWallReturn(player, intent, end);
-    const finish = !serving && ready ? ShotSelector.finishStatus(player, ball, rules, intent, end) : null;
+    const finish = !serving && ready ? ShotSelector.finishStatus(player, ball, rules, intent, end, 23, game.settings.get('aiDifficulty')) : null;
     const finishReady = Boolean(finish?.ready);
     if (finishReady) threshold = finish.threshold;
     const label = serving ? (overhit ? 'OVERHIT RISK' : 'SERVE POWER') : wallDefense ? 'GLASS RETURN' : type.toUpperCase();

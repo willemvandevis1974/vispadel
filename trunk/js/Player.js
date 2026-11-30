@@ -46,10 +46,10 @@ export default class Player {
     const command = this.#controller.sample(context, dt);
     this.#cooldown = Math.max(0, this.#cooldown - dt);
     this.#swing = Math.max(0, this.#swing - dt * 3.5);
-    if (this.#pending) { this.#pending.life -= dt; if (this.#pending.life < 0) this.#pending = null; }
+    if (this.#pending) { this.#pending.life -= dt; this.#pending.age += dt; if (this.#pending.life < 0) this.#pending = null; }
     this.#lastAim = command.aim;
     if (command.shot && this.#cooldown === 0) {
-      this.#pending = { ...command.shot, aim: { ...(command.shot.aim ?? command.aim) }, planted: Boolean(command.planted), life: ({ precise: 0.08, balanced: 0.20, relaxed: 0.34 })[assistance] };
+      this.#pending = { ...command.shot, aim: { ...(command.shot.aim ?? command.aim) }, planted: Boolean(command.planted), age: 0, life: ({ precise: 0.08, balanced: 0.20 })[assistance] };
       this.#swing = 1;
     }
     if (context.phase !== 'rally') return;

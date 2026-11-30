@@ -8,7 +8,7 @@ import PhysicsWorld from '../js/PhysicsWorld.js';
 import ShotSelector from '../js/ShotSelector.js';
 
 function smash({ end = -1, x = .72, side = 0, depth = .8, height = 2.8,
-  charge = .95, distance = .72, speed = 0, type = 'attack', wall = false, assistance = 'balanced' } = {}) {
+  charge = .95, distance = .72, speed = 0, type = 'attack', wall = false, assistance = 'balanced', difficulty = 'medium' } = {}) {
   const court = new Court(), score = new Scoreboard(), ball = new Ball();
   if (end === 1) for (let i = 0; i < 4; i++) score.award(0);
   const rules = new RallyRules(court, score), events = [];
@@ -18,7 +18,7 @@ function smash({ end = -1, x = .72, side = 0, depth = .8, height = 2.8,
   rules.hit(player, ball);
   if (wall) { rules.floor(0, -end * 5); rules.wall(0, -end * 10, 'glass'); }
   const aim = { x: side * Math.SQRT1_2, y: -end * (side ? Math.SQRT1_2 : 1) };
-  const shot = new ShotSelector(23).choose(player, ball, rules, { type, charge, aim }, end, assistance);
+  const shot = new ShotSelector(23).choose(player, ball, rules, { type, charge, aim }, end, assistance, { difficulty });
   // The selection itself must not change scoring or bypass the ordinary hit rules.
   rules.beginServe({ id: 2, team: 1 }, 2.5, 0); rules.floor(-2, end * 5);
   rules.hit(player, ball, shot.name);
@@ -69,6 +69,70 @@ test('the wider finish window produces real exits from imperfect contacts farthe
   }
 });
 
+test('Easy gives controlled players an extra metre and a broader randomized overhead window', () => {
+  const ball = new Ball(); ball.place(.72, -3, 3);
+  for (const kind of ['human', 'gamepad', 'remote', 'ai']) for (let i = 0; i < 30; i++) {
+    ball.launch({ x: 0, y: 0, z: 0 });
+    const player = { id: 0, controller: { kind } };
+    const normal = ShotSelector.shotTuning(player, ball, 23, 'medium');
+    assert.deepEqual(ShotSelector.shotTuning(player, ball, 23, 'hard'), normal);
+    const easy = ShotSelector.shotTuning(player, ball, 23, 'easy');
+    assert.ok(Math.abs(easy.finish.netDistance - normal.finish.netDistance - (kind === 'ai' ? 0 : 1)) < 1e-12);
+    if (kind === 'ai') assert.deepEqual(easy, normal);
+    else {
+      assert.ok(Math.abs(normal.finish.contactHeight - easy.finish.contactHeight - .3) < 1e-12);
+      assert.ok(easy.finish.maxContactHeight >= 3.9 && easy.finish.maxContactHeight <= 4.1);
+      assert.ok(easy.finish.waitTime >= .18 && easy.finish.waitTime <= .26);
+      assert.ok(easy.finish.lift >= .525 && easy.finish.lift <= .575);
+      assert.ok(Math.abs(easy.finish.flightTime / normal.finish.flightTime - .7) < 1e-12);
+      assert.equal(easy.finish.charge, normal.finish.charge); assert.equal(easy.finish.quality, normal.finish.quality);
+      assert.deepEqual(easy.fence, normal.fence);
+    }
+  }
+});
+
+test('Easy lower and higher contacts produce both real finishes throughout the extra distance', () => {
+  for (const end of [-1, 1]) for (const depth of [2.5, 3]) for (const height of [2.1, 3.7]) {
+    for (const side of [-1, 0, 1]) for (const x of [-2, .72, 2]) {
+      const flight = smash({ end, depth, height, side, x, charge: .9, distance: .95, difficulty: 'easy' });
+      const diagnostic = JSON.stringify({ end, depth, height, side, x, shot: flight.shot });
+      assert.equal(flight.shot.finish, side ? 'Por tres' : 'Por cuatro', diagnostic);
+      flight.advance();
+      assert.deepEqual(flight.events.map(event => event.type), ['bounce'], diagnostic);
+      assert.match(flight.rules.result?.reason ?? '', side ? /^Por tres/ : /^Por cuatro/, diagnostic);
+    }
+  }
+});
+
+test('Easy buffers a premature overhead only when a viable contact is coming within the existing swing window', () => {
+  const selector = new ShotSelector(), ball = new Ball(), player = { id: 0, team: 0, x: 0, y: -2.7, speed: 0, controller: { kind: 'human' } };
+  const rules = { lastTeam: 1, bounces: 0, wallRebound: false };
+  const pending = { type: 'attack', charge: .9, aim: { x: 0, y: 1 }, age: 0, life: .34 };
+  ball.place(1.65, -2.7, 2.5); ball.launch({ x: -6, y: 0, z: 0 });
+  assert.equal(ShotSelector.finishStatus(player, ball, rules, pending, -1, 23, 'easy').ready, false);
+  assert.equal(selector.shouldWaitForFinish(player, ball, rules, pending, -1, 'easy'), true);
+  for (const difficulty of ['medium', 'hard']) assert.equal(selector.shouldWaitForFinish(player, ball, rules, pending, -1, difficulty), false);
+  assert.equal(selector.shouldWaitForFinish(player, ball, rules, { ...pending, life: .01 }, -1, 'easy'), false);
+  assert.equal(selector.shouldWaitForFinish(player, ball, rules, { ...pending, age: .3 }, -1, 'easy'), false);
+  assert.equal(selector.shouldWaitForFinish(player, ball, rules, { ...pending, type: 'neutral' }, -1, 'easy'), false);
+  assert.equal(selector.shouldWaitForFinish(player, ball, { ...rules, wallRebound: true }, pending, -1, 'easy'), false);
+  const next = PhysicsWorld.trajectory(ball.position, ball.velocity, .12, ball.spin);
+  ball.advance(next.position, next.velocity, .12);
+  assert.equal(ShotSelector.finishStatus(player, ball, rules, pending, -1, 23, 'easy').ready, true);
+  assert.equal(selector.shouldWaitForFinish(player, ball, rules, { ...pending, age: .12, life: .22 }, -1, 'easy'), false);
+});
+
+test('Easy produces real por cuatro exits from the extra distance at both ends', () => {
+  for (const end of [-1, 1]) {
+    const context = { end, depth: 2.7, height: 3, charge: .9, distance: .95 };
+    const easy = smash({ ...context, difficulty: 'easy' });
+    assert.equal(easy.shot.finish, 'Por cuatro'); easy.advance();
+    assert.deepEqual(easy.events.map(event => event.type), ['bounce']);
+    assert.match(easy.rules.result?.reason ?? '', /^Por cuatro/);
+    for (const difficulty of ['medium', 'hard']) assert.equal(smash({ ...context, difficulty }).shot.finish, undefined);
+  }
+});
+
 test('randomized finish thresholds are bounded, stable through a stroke and shared by preview and selection', () => {
   const ball = new Ball(), player = { id: 0, x: -.95, y: -1.6, speed: 0 };
   ball.place(0, -1.6, 2.6);
@@ -114,7 +178,7 @@ test('leaving the enclosure before a legal bounce remains a loss, even after a s
 });
 
 test('assistance does not turn weak or stretched contacts into enclosure-clearing smashes', () => {
-  for (const assistance of ['precise', 'balanced', 'relaxed']) {
+  for (const assistance of ['precise', 'balanced']) {
     const clean = smash({ assistance }); clean.advance(); assert.match(clean.rules.result.reason, /^Por cuatro/);
     const stretched = smash({ assistance, distance: 1.2 }); stretched.advance();
     assert.doesNotMatch(stretched.rules.result?.reason ?? '', /^Por (tres|cuatro)/);

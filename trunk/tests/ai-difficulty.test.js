@@ -109,12 +109,12 @@ test('AI difficulty does not change human, gamepad or remote shot selection', ()
   }
 });
 
-test('difficulty defaults to Easy, assistance defaults to maximum, and saved choices stay independent', () => {
+test('difficulty defaults to Easy, assistance defaults to Balanced, and saved choices stay independent', () => {
   let saved = null; const storage = { getItem: () => saved, setItem: (_key, value) => { saved = value; } };
   const settings = new Settings(storage); assert.equal(settings.get('aiDifficulty'), 'easy');
   for (const value of ['easy', 'medium', 'hard']) {
     settings.set('aiDifficulty', value); assert.equal(new Settings(storage).get('aiDifficulty'), value);
-    assert.equal(settings.get('assistance'), 'relaxed');
+    assert.equal(settings.get('assistance'), 'balanced');
   }
   settings.set('aiDifficulty', 'impossible'); assert.equal(settings.get('aiDifficulty'), 'hard');
   settings.set('assistance', 'precise'); assert.equal(settings.get('aiDifficulty'), 'hard');

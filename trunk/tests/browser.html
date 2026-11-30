@@ -153,8 +153,8 @@ try {
     check('Visible focus loss does not open the pause menu',!game.paused&&!d.querySelector('#menu-dialog').open);
     const resumedTime=game.time;w.__advance(.1);check('Play continues after visible focus loss',game.time>resumedTime);
     game.pause();w.dispatchEvent(new w.Event('blur'));check('Focus loss cannot resume a paused game',game.paused);d.querySelector('#resume-button').click();
-    const select=d.querySelector('#menu-assistance');select.value='relaxed';select.dispatchEvent(new w.Event('change'));
-    check('Assistance persists',JSON.parse(w.localStorage.getItem('deep-court.settings.v1')).assistance==='relaxed');
+    const select=d.querySelector('#menu-assistance');select.value='balanced';select.dispatchEvent(new w.Event('change'));
+    check('Assistance persists',JSON.parse(w.localStorage.getItem('deep-court.settings.v1')).assistance==='balanced');
     report.snapshot=game.snapshot();
     if(parameters.get('scene')==='menu')d.querySelector('#menu-button').click();
     if(parameters.get('scene')==='guide')d.querySelector('#guide-button').click();

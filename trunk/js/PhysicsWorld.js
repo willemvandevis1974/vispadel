@@ -31,6 +31,24 @@ export default class PhysicsWorld {
     return { x: (target.x - start.x) / integral, y: (target.y - start.y) / integral,
       z: (target.z - start.z + g * flightTime / k) / integral - g / k };
   }
+  static floorRebound(velocity, spin) {
+    const top = spin.top;
+    const rebound = {
+      x: velocity.x * this.FLOOR_SPEED_RETENTION,
+      y: velocity.y * this.FLOOR_SPEED_RETENTION * (1 + MathUtils.clamp(top * .016, -.14, .08)),
+      z: Math.abs(velocity.z) * MathUtils.clamp(.74 + top * .014, .64, .87)
+    };
+    // A powered topspin finish redirects some horizontal rebound energy upward.
+    // It never adds energy, and ordinary strokes keep their existing rebound.
+    const lift = MathUtils.clamp(spin.lift ?? 0, 0, .6);
+    if (lift > 0) {
+      const transferred = (rebound.x ** 2 + rebound.y ** 2) * lift;
+      const retained = Math.sqrt(1 - lift);
+      rebound.x *= retained; rebound.y *= retained;
+      rebound.z = Math.sqrt(rebound.z ** 2 + transferred);
+    }
+    return rebound;
+  }
   step(ball, rules, dt) {
     if (!ball.active || rules.result) return;
     const old = ball.position;
@@ -56,9 +74,7 @@ export default class PhysicsWorld {
       const x = old.x + (p.x - old.x) * t, y = old.y + (p.y - old.y) * t;
       rules.floor(x, y);
       p.z = Court.BALL_RADIUS + (Court.BALL_RADIUS - p.z) * 0.72;
-      v.z = -v.z * MathUtils.clamp(0.74 + ball.spin.top * 0.014, 0.64, 0.87); v.x *= PhysicsWorld.FLOOR_SPEED_RETENTION; v.y *= PhysicsWorld.FLOOR_SPEED_RETENTION;
-      // Topspin grips forward; slice takes speed out of the rebound.
-      v.y *= 1 + MathUtils.clamp(ball.spin.top * 0.016, -0.14, 0.08);
+      v = PhysicsWorld.floorRebound(v, ball.spin);
       this.#onEvent('bounce', { x, y, z: Court.BALL_RADIUS });
       ball.collide(p, v, true);
     }
@@ -82,13 +98,14 @@ export default class PhysicsWorld {
     // A detached simulation includes the same drag, floor, net and wall rebounds as actual play.
     let p = ball.position, v = ball.velocity, bounces = initialBounces;
     let backGlassContacts = 0, backGlassTime = 0, fenceContacts = 0;
+    let lift = ball.spin.lift ?? 0;
     const samples = [];
     for (let time = 0.04; time <= maxTime; time += 0.04) {
       const previous = p;
       ({ position: p, velocity: v } = PhysicsWorld.trajectory(p, v, 0.04, ball.spin));
       if (p.z < Court.BALL_RADIUS) {
-        p.z = Court.BALL_RADIUS; v.z = Math.abs(v.z) * MathUtils.clamp(0.74 + ball.spin.top * Math.exp(-time * .8) * .014, .64, .87);
-        v.x *= PhysicsWorld.FLOOR_SPEED_RETENTION; v.y *= PhysicsWorld.FLOOR_SPEED_RETENTION * (1 + MathUtils.clamp(ball.spin.top * Math.exp(-time * .8) * .016, -.14, .08));
+        p.z = Court.BALL_RADIUS;
+        v = PhysicsWorld.floorRebound(v, { top: ball.spin.top * Math.exp(-time * .8), lift }); lift = 0;
         if (++bounces > 1) break;
       }
       for (const axis of ['x', 'y']) {

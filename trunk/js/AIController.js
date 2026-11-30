@@ -63,7 +63,8 @@ export default class AIController extends PlayerController {
     if (ball.active && rules.lastTeam !== player.team && ball.age < this.#response.delay) {
       // Continue the previous recovery while reading the new shot. Do not head
       // toward its predicted interception point before the reaction has elapsed.
-      this.#waitingForGlass = false;
+      // Retain the glass plan so slowing below the speed threshold during
+      // reaction does not turn a planned rebound into a rushed early swing.
       const previous = this.#movementTarget ?? player;
       return { move: MathUtils.normalize((previous.x - player.x) * 2.5, (previous.y - player.y) * 2.5), aim: this.#aim, shot: null };
     }
@@ -78,10 +79,9 @@ export default class AIController extends PlayerController {
       const canReceive = !rules.service || (rules.landed && player.id === rules.receiver);
       const response = this.#response;
       if (!this.#waitingForGlass && canReceive && ball.y * end > 0 && distance < response.reach && ball.z < response.maxHeight && ball.z > response.minHeight && ball.age > response.minAge && !this.#cooldown) {
-        // A settled double-glass corner return should not inherit a late-preparation
-        // error. Rushed corner contacts keep that risk according to the remaining footwork.
-        const preparationError = rules.glassContacts >= 2 ? MathUtils.clamp((MathUtils.distance(player, target) - .45) / .8, 0, 1) : 1;
-        if (this.#random() < 0.085 * preparationError) { this.#cooldown = 2; this.#missRecovery = 2; }
+        // Legal glass rebounds stay playable when they reach the racket. Footwork
+        // and contact quality handle difficult returns without a random refusal.
+        if (this.#random() < 0.085 && !rules.wallRebound) { this.#cooldown = 2; this.#missRecovery = 2; }
         else {
           const glassDefense = rules.wallRebound && Math.abs(player.y) > 6 && ball.z < 1.85;
           const defensive = glassDefense || ball.z < 0.65 || (ball.z < 1.9 && (Math.abs(player.y) > 7.5 || this.#random() < 0.18));

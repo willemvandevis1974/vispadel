@@ -12,7 +12,7 @@ export default class ServePlanner {
   static DEEP_DEPTH = 6.15;
   static MAX_OVERHIT_SPEED = 0.45;
   static MAX_OVERHIT_LIFT = 1.15;
-  static SAFE_CHARGE = Object.freeze({ precise: 0.62, balanced: 0.72, relaxed: 0.82 });
+  static SAFE_CHARGE = Object.freeze({ precise: 0.62, balanced: 0.72 });
   #placement = 0.5;
   #end = -1;
   #boxSign = 1;

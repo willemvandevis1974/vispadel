@@ -3,6 +3,7 @@ import PhysicsWorld from './PhysicsWorld.js';
 import BallRenderer from './BallRenderer.js';
 import ChargeIndicator from './ChargeIndicator.js';
 import GameLayout from './GameLayout.js';
+import ShotSelector from './ShotSelector.js';
 
 export default class Renderer {
   static PLAYER_LOCATOR_DURATION = 4;
@@ -60,7 +61,7 @@ export default class Renderer {
     const viewSign = this.#camera.viewSign;
     const decor = this.#decor.slice().sort((a, b) => (b.y - a.y) * viewSign);
     for (const plant of decor.filter(p => p.y * viewSign > -9)) this.#plant(ctx, plant);
-    this.#floor(ctx);
+    this.#floor(ctx, game);
     this.#ballRenderer.drawShadow(ctx, game.ball);
     // The net separates the far and near court; sort actors within each side.
     this.#enclosure(ctx, 'far');
@@ -138,7 +139,7 @@ export default class Renderer {
     const p = this.#camera.project(...a), q = this.#camera.project(...b); ctx.strokeStyle = color; ctx.lineWidth = width;
     ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y); ctx.stroke();
   }
-  #floor(ctx) {
+  #floor(ctx, game) {
     this.#polygon(ctx, [[-5.9,-10.9,-.2],[5.9,-10.9,-.2],[5.9,10.9,-.2],[-5.9,10.9,-.2]], '#022c36', '#3b7a7822', 9);
     this.#polygon(ctx, [[-5.6,-10.6,0],[5.6,-10.6,0],[5.6,10.6,0],[-5.6,10.6,0]], '#1c6668', '#5b9991', 1);
     this.#polygon(ctx, [[-5,-10,0],[5,-10,0],[5,10,0],[-5,10,0]], '#167d7b', '#c6e9c2cc', 1.3);
@@ -158,6 +159,15 @@ export default class Renderer {
     }
     this.#floorText(ctx, 'DEEP COURT', 0, 8.9, .22, '#c8e5bb48');
     this.#floorText(ctx, 'THE REEF CLUB', 0, -9.1, .13, '#c8e5bb60');
+    // Temporary floor reference using the same per-shot cutoff as finish selection.
+    const player = game.players.find(player => player.controller.kind === 'human') ?? game.players[0];
+    if (player) {
+      const cutoff = ShotSelector.shotTuning(player, game.ball, 23, game.settings.get('aiDifficulty')).finish.netDistance;
+      const y = game.score.end(player.team) * cutoff;
+      ctx.save(); ctx.lineCap = 'round'; ctx.setLineDash([1, 6]);
+      this.#line(ctx, [-5, y, .025], [5, y, .025], '#ffe36b', 2);
+      ctx.restore();
+    }
   }
   #floorText(ctx, text, x, y, size, color) {
     const p = this.#camera.project(x, y, .025), right = this.#camera.project(x+1,y,.025), up = this.#camera.project(x,y+1,.025);

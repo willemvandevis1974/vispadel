@@ -119,9 +119,9 @@ test('excess charge creates real long or glass-first faults and the preview iden
 });
 
 test('assistance widens the safe power range but full overcharge can fault at every assistance level', () => {
-  assert.equal(serveFlight(-1, 1, false, .78, 'precise').rules.result?.type, 'fault');
-  assert.equal(serveFlight(-1, 1, false, .78, 'relaxed').rules.result, null);
-  for (const assistance of ['precise', 'balanced', 'relaxed']) {
+  assert.equal(serveFlight(-1, 1, false, .7, 'precise').rules.result?.type, 'fault');
+  assert.equal(serveFlight(-1, 1, false, .7, 'balanced').rules.result, null);
+  for (const assistance of ['precise', 'balanced']) {
     assert.equal(serveFlight(-1, 1, false, 1, assistance).rules.result?.type, 'fault');
   }
 });

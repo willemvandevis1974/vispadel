@@ -25,6 +25,9 @@ export default class Ball {
     this.#position = position; this.#velocity = velocity; this.#age += dt; this.#bounceAge += dt;
     const decay = Math.exp(-dt * 0.8); this.#spin.top *= decay; this.#spin.side *= decay;
   }
-  collide(position, velocity, floor = false) { this.#position = position; this.#velocity = velocity; if (floor) this.#bounceAge = 0; }
+  collide(position, velocity, floor = false) {
+    this.#position = position; this.#velocity = velocity;
+    if (floor) { this.#bounceAge = 0; delete this.#spin.lift; }
+  }
   snapshot() { return { ...this.#position, vx: this.#velocity.x, vy: this.#velocity.y, vz: this.#velocity.z, spin: this.spin, active: this.#active }; }
 }
