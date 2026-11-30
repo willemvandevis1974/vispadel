@@ -7,6 +7,7 @@ import FishNames from '../js/FishNames.js';
 import RemoteController from '../js/RemoteController.js';
 import AudioManager from '../js/AudioManager.js';
 import PhysicsWorld from '../js/PhysicsWorld.js';
+import ShotSelector from '../js/ShotSelector.js';
 
 // A canvas/device double lets the actual game loop run deterministically in Node.
 // Physics, players, controllers, rules, and scoring are all the production classes.
@@ -49,6 +50,26 @@ test('pause freezes game time and restart clears a running match',()=>{
   const snapshot=game.snapshot();game.pause();advance(3);assert.equal(game.time,snapshot.time);assert.deepEqual(game.ball.snapshot(),snapshot.ball);
   game.resume();advance(.3);assert.ok(game.time>snapshot.time);
   game.start('arcade');assert.equal(game.phase,'serve');assert.deepEqual(game.score.points,[0,0]);assert.equal(game.stats.hits,0);game.dispose();
+});
+test('changing AI difficulty reaches the next real AI contacts without restarting the match',()=>{
+  const choose=ShotSelector.prototype.choose,contacts=[];
+  let game;
+  try{
+    ShotSelector.prototype.choose=function(...args){
+      const result=choose.apply(this,args);
+      if(args[0].controller.kind==='ai')contacts.push({difficulty:args[6]?.difficulty,target:result.target});
+      return result;
+    };
+    const session=harness();game=session.game;game.setController(0,new AIController(124));game.start('match');
+    const score=game.score;
+    for(const difficulty of ['medium','easy','hard']){
+      session.settings.set('aiDifficulty',difficulty);const before=contacts.length;
+      session.advance(20);
+      assert.ok(contacts.length>before,JSON.stringify({difficulty,snapshot:game.snapshot()}));
+      assert.ok(contacts.slice(before).every(contact=>contact.difficulty===difficulty));
+      assert.equal(game.score,score);assert.equal(session.settings.get('assistance'),'balanced');
+    }
+  }finally{ShotSelector.prototype.choose=choose;game?.dispose();}
 });
 test('near-side view follows real changes of ends between points in Arcade and Match',()=>{
   for(const mode of ['arcade','match']){
@@ -127,7 +148,7 @@ test('new games select four distinct fish names while player identities and artw
 });
 test('arcade runs through to a finished result, then can be restarted',()=>{
   const {game,advance}=harness();game.setController(0,new AIController(124));game.start();
-  for(let i=0;i<80&&game.phase!=='finished';i++)advance(10);
+  for(let i=0;i<120&&game.phase!=='finished';i++)advance(10);
   assert.equal(game.phase,'finished',JSON.stringify(game.snapshot()));
   assert.ok(game.score.winner===0||game.score.winner===1);
   const points=game.score.points;advance(2);assert.deepEqual(game.score.points,points);

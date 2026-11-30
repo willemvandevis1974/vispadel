@@ -74,6 +74,7 @@ export default class UI {
     this.#get('menu-mode').addEventListener('change', event => this.#settings.set('mode', event.target.value));
     for (const id of ['welcome-side', 'menu-side']) this.#get(id).addEventListener('change', event => this.#settings.set('playerSide', event.target.value));
     for (const id of ['welcome-assistance','menu-assistance']) this.#get(id).addEventListener('change', event => this.#settings.set('assistance', event.target.value));
+    this.#get('ai-difficulty').addEventListener('change', event => this.#settings.set('aiDifficulty', event.target.value));
     this.#get('body-hits').addEventListener('change', event => this.#settings.set('bodyHits', event.target.value === 'on'));
     this.#get('court-view').addEventListener('change', event => this.#settings.set('keepNear', event.target.value === 'near'));
     this.#get('volume-setting').addEventListener('input', event => {
@@ -134,6 +135,11 @@ export default class UI {
   }
   #syncSettings() {
     const assistance = this.#settings.get('assistance');
+    const difficulty = this.#settings.get('aiDifficulty');
+    this.#get('ai-difficulty').value = difficulty;
+    this.#text('ai-difficulty-description', ({ easy: 'More short lobs and loose returns, with wider placement errors.',
+      medium: 'Occasional short lobs and loose returns create chances to attack.',
+      hard: 'Tighter placement and fewer loose returns, with occasional mistakes.' }[difficulty]) + ' Applies immediately to all AI fish.');
     for (const id of ['welcome-assistance','menu-assistance']) this.#get(id).value = assistance;
     document.querySelectorAll('input[name="mode"]').forEach(input => input.checked = input.value === this.#settings.get('mode'));
     this.#get('menu-mode').value = this.#settings.get('mode');

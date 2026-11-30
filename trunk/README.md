@@ -28,7 +28,7 @@ To test from a phone on the same Wi-Fi, run `npm run start:lan`. This listens on
 | Space without forward/back aim, release | Neutral; controlled groundstroke / volley, or bandeja under a high ball |
 | Space then backward aim, hold at least 0.65 seconds near your back glass | Powered own-glass return |
 | Escape | Pause / resume |
-| Top-right menu | Assistance, body-hit faults, court view, volume, new game, rules and strokes |
+| Menu | Shot assistance, AI difficulty, body-hit faults, court view, volume, new game, rules and strokes |
 | Top-right expand button | Toggle browser fullscreen |
 
 The orange fish has a lime ground ring and a **YOU** label. At the start of each game and whenever the players change ends, a pulsing ring and arrow highlight your fish for four seconds, then fade away. The indicator starts when your fish moves to the new end. Walk into racket range; none of the assistance levels moves the player. Hit on release. Short input buffering becomes more generous with assistance. Touch devices get a movement joystick and one hold/release HIT button.
@@ -40,6 +40,8 @@ When your AI partner is touching or crowding you, holding Space or HIT to prepar
 Serving keeps its placement controls. Touch HIT uses the same stop-and-aim behavior; gamepad buttons keep their existing movement behavior.
 
 The direction at release chooses the intention; left/right aims across the court, and sideways alone stays neutral. Toward/away is relative to the net, including after changing ends. Release the forward/back direction before Space for a neutral bandeja. A filling arc around your fish’s ground ring shows charge: orange for attack, blue for defense, and lime for neutral. The smash-power notch glows when a high ball is in reach and a smash is ready. The arc disappears on release. Holding adds power; neutral shots stay controlled at every charge and never become smashes or lobs. Gamepad attack/defense buttons remain direct choices. Space is the only keyboard hit button; aim backward for defense.
+
+Choose **Menu → AI difficulty** for **Easy**, **Medium** (default), or **Hard**. Easy produces more short lobs and loose returns, Medium leaves occasional opportunities to attack, and Hard uses tighter placement while still making occasional mistakes. Changes are saved and apply immediately to all AI fish, including your partner. Your own shot assistance remains independent.
 
 Switching tabs or hiding the game automatically pauses play. Losing keyboard focus while the game stays visible only clears held controls; it does not open the pause menu.
 
@@ -94,6 +96,7 @@ Each game class lives in its own ES module and keeps internal state in JavaScrip
 | `RallyRules` | Rally and service adjudication, separate from physics |
 | `Scoreboard` | Games, sets, tie-breaks, service rotation, changes of ends |
 | `ShotSelector` | Contextual strokes, spin, aiming, timing quality, assistance |
+| `AIShotVariation` | Difficulty-based placement scatter, underhit lobs and loose returns |
 | `ShotIntent` | Direction relative to the net and deliberate own-glass gesture, shared by inputs and preview |
 | `ServePlanner` | Persistent placement, stance, directional loft, charge, overhit trajectories and first-contact previews |
 | `WallReturnPlanner` | Two-leg own-glass returns that account for water drag and glass energy loss |
@@ -141,6 +144,8 @@ remote.submit({
 `RemoteController` bounds inputs, rejects stale sequence numbers, emits each shot once, and stops movement after 300 ms without fresh commands. A network transport, lobby, server authority, synchronization, and latency compensation are **not implemented**. They can feed commands into this boundary later. Additional keyboard layouts should subclass `PlayerController` with their own key mapping rather than sharing the first player's input state.
 
 AI uses predicted trajectories including rebounds, divides court coverage with its partner, and waits for the service bounce. For fast balls with a reachable return after the back-glass rebound, it lets the inbound ball pass and positions its racket for the slower return. It keeps that plan as the ball slows, takes short balls directly, and replans immediately after surface contacts. Deep low glass returns favor lobs; high glass returns can become bajadas. It lines up its racket beside the interception point, yields to an incoming ball when waiting or recovering, and sidesteps nearby ball paths within its own lane. For double-glass corner returns, late-preparation mistakes depend on how far the AI is from its planned racket stance; a settled player attempts the return. A late-preparation mistake makes it recover and miss the ball rather than chase the ball with an inactive racket. It obeys the same movement limits, shot selection, and rally rules as human players.
+
+AI shot placement varies once per actual racket contact, using a seeded random stream independent of player aiming errors. Difficulty controls the frequency of underhit lobs and loose returns as well as ordinary lateral/depth scatter; rushed contacts increase the variation. Short lobs keep a real high trajectory but land nearer the middle, leaving reachable overheads. Loose returns sometimes pass close to an opponent's racket instead of always going deep or away from the player. The trajectory solver still checks net clearance, and all contacts and outcomes follow the ordinary physics and rules. This does not add automatic movement, change human/gamepad/remote shot selection, or alter the designated receiver and service rules.
 
 After a first-serve fault, AI uses controlled second-serve power and a target toward the middle, with margin from the side fence and service line. Fence impacts play a distinct metallic rattle through the underwater audio filter. Each actual fence contact has a 50% chance of an uneven sideways or vertical kick, with no extra rebound energy. Glass remains predictable. Predictions do not sample future random kicks; the AI reacts when a fence impact changes the actual trajectory. A serve touching the fence still faults.
 

@@ -140,6 +140,11 @@ try {
     check('Body-hit setting persists',JSON.parse(w.localStorage.getItem('deep-court.settings.v1')).bodyHits===false);
     bodyHits.value='on';bodyHits.dispatchEvent(new w.Event('change'));
     check('Body-hit faults can be restored immediately',w.deepCourt.settings.get('bodyHits')&&d.querySelector('#guide-body-rule').textContent==='A body touch loses the point.');
+    const difficulty=d.querySelector('#ai-difficulty'),assistanceBefore=w.deepCourt.settings.get('assistance');
+    difficulty.value='easy';difficulty.dispatchEvent(new w.Event('change'));
+    check('AI difficulty applies independently of player assistance',w.deepCourt.settings.get('aiDifficulty')==='easy'&&w.deepCourt.settings.get('assistance')===assistanceBefore);
+    check('AI difficulty persists',JSON.parse(w.localStorage.getItem('deep-court.settings.v1')).aiDifficulty==='easy');
+    difficulty.value='medium';difficulty.dispatchEvent(new w.Event('change'));
     const time=game.time;w.__advance(.1);check('Pause freezes simulation',game.time===time);
     d.querySelector('#menu-guide').click();await wait(30);check('Guide replaces menu and stays paused',game.paused&&d.querySelector('#guide-dialog').open&&!d.querySelector('#menu-dialog').open);
     d.querySelector('#guide-done').click();await wait(30);check('Guide returns to paused menu',game.paused&&d.querySelector('#menu-dialog').open);

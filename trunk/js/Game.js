@@ -266,7 +266,8 @@ export default class Game {
     // Take the context before hit() resets wall and bounce history.
     const afterGlass = this.#rules.wallRebound;
     const shot = this.#shots.choose(player, this.#ball, this.#rules, pending, end,
-      player.controller.kind === 'ai' ? 'balanced' : this.#settings.get('assistance'));
+      player.controller.kind === 'ai' ? 'balanced' : this.#settings.get('assistance'),
+      { difficulty: this.#settings.get('aiDifficulty'), opponents: this.#players.filter(other => other.team !== player.team) });
     player.consumeShot();
     const result = this.#rules.hit(player, this.#ball, shot.name);
     if (result) { this.#resolve(result); return; }

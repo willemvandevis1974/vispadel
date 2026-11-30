@@ -133,3 +133,19 @@ test('the phone menu exposes mute and volume, while desktop sound toggling stays
   get('sound-button').click(); assert.equal(settings.get('sound'), false); assert.equal(get('menu-sound').value, 'off');
   get('resume-button').click(); assert.equal(game.paused, false); game.dispose();
 });
+
+test('AI difficulty can be changed immediately in phone and desktop menus independently of player assistance', () => {
+  for (const touch of [false, true]) {
+    const { game, settings, get } = harness({ width: touch ? 390 : 1440, height: touch ? 844 : 768, touch });
+    get('play-button').click(); get(touch ? 'phone-menu' : 'menu-button').click();
+    const score = game.score;
+    assert.equal(get('ai-difficulty').value, 'medium');
+    for (const difficulty of ['easy', 'hard', 'medium']) {
+      get('ai-difficulty').value = difficulty; get('ai-difficulty').dispatchEvent(new Event('change'));
+      assert.equal(settings.get('aiDifficulty'), difficulty); assert.equal(game.score, score);
+      assert.equal(settings.get('assistance'), 'balanced'); assert.equal(game.paused, true);
+      assert.match(get('ai-difficulty-description').textContent, /Applies immediately to all AI fish/);
+    }
+    get('resume-button').click(); assert.equal(game.paused, false); game.dispose();
+  }
+});

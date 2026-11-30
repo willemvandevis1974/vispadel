@@ -3,6 +3,7 @@ import PhysicsWorld from './PhysicsWorld.js';
 import WallReturnPlanner from './WallReturnPlanner.js';
 import ShotIntent from './ShotIntent.js';
 import Court from './Court.js';
+import AIShotVariation from './AIShotVariation.js';
 
 export default class ShotSelector {
   static SMASH_CHARGE = .42;
@@ -19,8 +20,9 @@ export default class ShotSelector {
   });
   #random;
   #wallReturns = new WallReturnPlanner();
-  constructor(seed = 23) { this.#random = MathUtils.seeded(seed); }
-  choose(player, ball, rules, command, end, assistance = 'balanced') {
+  #aiVariation;
+  constructor(seed = 23) { this.#random = MathUtils.seeded(seed); this.#aiVariation = new AIShotVariation(seed + 1471); }
+  choose(player, ball, rules, command, end, assistance = 'balanced', aiContext = {}) {
     const attack = command.type === 'attack', defense = command.type === 'defense', charge = command.charge;
     if (ShotIntent.isWallReturn(player, command, end)) {
       const wall = this.#wallReturns.plan(ball.position, end, charge, command.aim.x);
@@ -63,7 +65,11 @@ export default class ShotSelector {
     targetDepth += command.aim.y * -end * 0.85;
     if (attack && !high) flight *= 1 - MathUtils.clamp(charge, 0, 1) * 0.14;
     if (!attack && !defense) flight *= 1 - MathUtils.clamp(charge, 0, 1) * 0.08;
-    const target = { x: targetX, y: -end * MathUtils.clamp(targetDepth, 1, 9.3), z: 0.034 };
+    let target = { x: targetX, y: -end * MathUtils.clamp(targetDepth, 1, 9.3), z: 0.034 };
+    if (player.controller?.kind === 'ai') {
+      const varied = this.#aiVariation.vary(target, flight, { ...aiContext, name, player, end, quality });
+      target = varied.target; flight = varied.flight;
+    }
     // Guarantee ordinary shots have enough time to clear the net from low contact.
     // Precise mode still permits tape errors from stretching and rushed contact.
     let velocity;
