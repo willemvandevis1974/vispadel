@@ -1,0 +1,107 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import Game from '../js/Game.js';
+import UI from '../js/UI.js';
+import Settings from '../js/Settings.js';
+
+// Actual UI, input, game loop and rules; DOM/canvas/device APIs are small doubles.
+function harness({ width = 390, height = 844, touch = true } = {}) {
+  let callback, clock = 100;
+  const observers = [], elements = new Map();
+  const classList = () => {
+    const values = new Set();
+    return { add: value => values.add(value), contains: value => values.has(value),
+      toggle(value, force = !values.has(value)) { if (force) values.add(value); else values.delete(value); } };
+  };
+  const makeElement = id => {
+    const attributes = new Map(), captured = new Set(), properties = new Map();
+    const element = Object.assign(new EventTarget(), { id, tagName: 'DIV', hidden: false, disabled: false,
+      textContent: '', value: '', open: false, classList: classList(), dataset: {}, parentElement: {},
+      style: { setProperty: (name, value) => properties.set(name, value) }, properties,
+      setAttribute: (name, value) => attributes.set(name, value), getAttribute: name => attributes.get(name),
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 100, height: 100 }),
+      setPointerCapture: id => captured.add(id), hasPointerCapture: id => captured.has(id),
+      releasePointerCapture(id) { captured.delete(id); },
+      focus() { document.activeElement = this; }, blur() {},
+      click() { this.dispatchEvent(new Event('click')); },
+      showModal() { this.open = true; }, close() { this.open = false; this.dispatchEvent(new Event('close')); },
+      querySelector() { return { textContent: '' }; }
+    });
+    return element;
+  };
+  for (const [, id] of readFileSync(new URL('../index.html', import.meta.url), 'utf8').matchAll(/\bid="([^"]+)"/g)) elements.set(id, makeElement(id));
+  const modes = ['arcade', 'match'].map(value => Object.assign(makeElement(value), { value }));
+  const menuClose = makeElement('close-menu'), guideClose = makeElement('close-guide');
+  globalThis.document = Object.assign(new EventTarget(), { body: { classList: classList() }, fullscreenEnabled: false,
+    getElementById: id => elements.get(id), querySelector: query => query === '[data-close="menu"]' ? menuClose : guideClose,
+    querySelectorAll: query => query === '[id]' ? [...elements.values()] : modes });
+  globalThis.window = Object.assign(new EventTarget(), { devicePixelRatio: 1, matchMedia: () => ({ matches: touch }) });
+  globalThis.getComputedStyle = () => ({ paddingTop: '0px', paddingBottom: '0px', paddingLeft: '0px', paddingRight: '0px' });
+  globalThis.Image = class { complete = false; };
+  globalThis.ResizeObserver = class { constructor(callback) { observers.push(callback); } observe() {} disconnect() {} };
+  globalThis.requestAnimationFrame = next => { callback = next; return 1; }; globalThis.cancelAnimationFrame = () => {};
+  const gradient = { addColorStop() {} }, context = new Proxy({ createLinearGradient: () => gradient, createRadialGradient: () => gradient }, { get: (target, key) => target[key] ?? (() => {}) });
+  const canvas = elements.get('court'); Object.assign(canvas, { clientWidth: width, clientHeight: height, getContext: () => context });
+  const settings = new Settings(null), game = new Game(canvas, settings); new UI(game, settings);
+  return { game, settings, get: id => elements.get(id),
+    resize(w, h, coarse = touch) { canvas.clientWidth = w; canvas.clientHeight = h; touch = coarse; for (const observer of observers) observer(); },
+    advance(seconds) { for (let i = 0; i < Math.ceil(seconds * 30); i++) { clock += 1000 / 30; callback(clock); } },
+    pointer(id, type, pointerId, x = 50, y = 50) {
+      const event = new Event(type, { cancelable: true });
+      Object.defineProperties(event, { pointerId: { value: pointerId }, clientX: { value: x }, clientY: { value: y } });
+      elements.get(id).dispatchEvent(event);
+    }
+  };
+}
+
+test('phone UI serves and aims through real touch bindings, shows charge and cancels on pause', () => {
+  const { game, get, advance, pointer } = harness();
+  assert.ok(get('game-shell').classList.contains('phone-portrait'));
+  assert.equal(get('court-view').disabled, true); assert.equal(get('court-view').value, 'near');
+  assert.match(get('guide-space').textContent, /Hold HIT/);
+  get('play-button').click(); assert.equal(get('touch-hit-label').textContent, 'SERVE');
+  assert.equal(get('touch-controls').hidden, false); assert.equal(get('touch-hit').disabled, false);
+  pointer('touch-hit', 'pointerdown', 1); advance(.15);
+  assert.ok(parseFloat(get('touch-hit').properties.get('--shot-charge')) > 0);
+  pointer('touch-hit', 'pointerup', 1); advance(.1); assert.equal(get('touch-hit').disabled, true);
+  advance(.8); assert.equal(game.phase, 'rally'); assert.equal(get('touch-hit').disabled, false);
+  game.ball.stop(); game.players[0].place(0, -5);
+  pointer('touch-stick', 'pointerdown', 2, 82, 50); advance(.2);
+  const x = game.players[0].x; assert.ok(x > .2);
+  pointer('touch-hit', 'pointerdown', 3); advance(.3);
+  assert.equal(game.players[0].x, x); assert.equal(get('touch-stick-label').textContent, 'AIM');
+  pointer('touch-stick', 'pointermove', 2, 50, 18); advance(.1);
+  assert.equal(get('touch-hit-intent').textContent, 'ATTACK');
+  get('menu-button').click();
+  assert.equal(game.paused, true); assert.equal(game.input.touchActive, false); assert.equal(game.input.charge, 0);
+  pointer('touch-hit', 'pointerup', 3); get('resume-button').click(); advance(.1);
+  assert.equal(game.players[0].pending, null); assert.equal(game.input.preparing, false);
+  game.dispose();
+});
+
+test('rotation clears phone gestures, and returning to desktop restores the saved view and keyboard help', () => {
+  const { game, settings, get, advance, pointer, resize } = harness();
+  get('play-button').click(); pointer('touch-hit', 'pointerdown', 1); advance(.1); pointer('touch-hit', 'pointerup', 1); advance(.9);
+  assert.equal(game.phase, 'rally'); game.ball.stop();
+  for (let i = 0; i < 6; i++) game.score.award(i % 2);
+  for (const player of game.players) player.place(player.lane * 2.35, game.score.end(player.team) * 7);
+  advance(.1); assert.equal(game.viewSign, -1);
+  pointer('touch-stick', 'pointerdown', 2, 50, 18); pointer('touch-hit', 'pointerdown', 3); advance(.1);
+  resize(844, 390); advance(.1);
+  assert.ok(get('game-shell').classList.contains('phone-layout')); assert.equal(get('game-shell').classList.contains('phone-portrait'), false);
+  assert.equal(game.input.touchActive, false); assert.equal(game.input.preparing, false);
+  pointer('touch-hit', 'pointerup', 3); advance(.1); assert.equal(game.players[0].pending, null);
+  resize(1440, 768, false); advance(.1);
+  assert.equal(game.phoneLayout, false); assert.equal(game.viewSign, 1); assert.equal(settings.get('keepNear'), false);
+  assert.equal(get('court-view').disabled, false); assert.equal(get('court-view').value, 'ends');
+  assert.match(get('guide-space').textContent, /Release Space/); assert.equal(get('game-shell').classList.contains('phone-layout'), false);
+  game.dispose();
+});
+
+test('desktop UI retains keyboard guidance and its existing court layout', () => {
+  const { game, get } = harness({ width: 1440, height: 768, touch: false });
+  assert.equal(game.phoneLayout, false); assert.equal(get('game-shell').classList.contains('phone-layout'), false);
+  assert.ok(get('game-shell').classList.contains('side-rails')); assert.match(get('guide-movement').textContent, /Space stops you/);
+  assert.equal(get('court-view').disabled, false); game.dispose();
+});

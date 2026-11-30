@@ -2,6 +2,7 @@ import MathUtils from './MathUtils.js';
 import PhysicsWorld from './PhysicsWorld.js';
 import BallRenderer from './BallRenderer.js';
 import ChargeIndicator from './ChargeIndicator.js';
+import GameLayout from './GameLayout.js';
 
 export default class Renderer {
   static PLAYER_LOCATOR_DURATION = 4;
@@ -14,6 +15,7 @@ export default class Renderer {
   #time = 0;
   #observer;
   #lastGame;
+  #layout;
   constructor(canvas, camera, particles) {
     this.#canvas = canvas; this.#ctx = canvas.getContext('2d', { alpha: false });
     this.#camera = camera; this.#particles = particles;
@@ -31,14 +33,17 @@ export default class Renderer {
     this.#resize();
   }
   get loadedImages() { return [...this.#images].filter(([, image]) => image.complete && image.naturalWidth).map(([name]) => name); }
+  get layout() { return this.#layout; }
   impact(type, position) { this.#ballRenderer.impact(type, position); }
   #resize() {
     const width = this.#canvas.clientWidth, height = this.#canvas.clientHeight;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    if (width === this.#width && height === this.#height && dpr === this.#dpr) return;
+    const options = GameLayout.deviceOptions(), layout = GameLayout.measure(width, height, options);
+    if (width === this.#width && height === this.#height && dpr === this.#dpr && JSON.stringify(layout) === JSON.stringify(this.#layout)) return;
+    this.#layout = layout;
     this.#width = width; this.#height = height; this.#dpr = dpr;
     this.#canvas.width = Math.round(this.#width * this.#dpr); this.#canvas.height = Math.round(this.#height * this.#dpr);
-    this.#camera.resize(this.#width, this.#height);
+    this.#camera.resize(this.#width, this.#height, options);
     if (this.#lastGame) this.render(this.#lastGame, 0);
   }
   render(game, dt) {

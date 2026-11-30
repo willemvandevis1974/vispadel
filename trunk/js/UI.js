@@ -5,6 +5,7 @@ export default class UI {
   #game; #settings; #elements = new Map();
   #switchingDialog = false; #returnToMenu = false;
   #noticeTimer; #resizeObserver;
+  #layoutMode;
   #description = {
     precise: 'Short timing window, close racket reach, and manual aim. No landing marker.',
     balanced: 'A modest timing window, forgiving reach, and gentle help keeping shots in.',
@@ -23,18 +24,27 @@ export default class UI {
       if (!paused && this.#get('menu-dialog').open) this.#get('menu-dialog').close();
     });
     settings.onChange(() => this.#syncSettings());
-    game.input.bindTouch(this.#get('touch-stick'), { attack: this.#get('touch-attack'), defense: this.#get('touch-defense') });
+    game.input.bindTouch(this.#get('touch-stick'), { hit: this.#get('touch-hit') });
   }
   #get(id) { return this.#elements.get(id); }
   #layout() {
     const canvas = this.#get('court'), shell = this.#get('game-shell');
-    const layout = GameLayout.measure(canvas.clientWidth, canvas.clientHeight);
+    const layout = GameLayout.measure(canvas.clientWidth, canvas.clientHeight, GameLayout.deviceOptions());
+    const mode = layout.phone ? layout.portrait ? 'phone-portrait' : 'phone-landscape' : 'desktop';
+    if (this.#layoutMode && this.#layoutMode !== mode) this.#game.input.reset();
+    this.#layoutMode = mode;
     for (const [name, value] of Object.entries({
       'hud-left': layout.left.x, 'hud-left-width': layout.left.width,
       'hud-right': layout.right.x, 'hud-right-width': layout.right.width, 'hud-padding': layout.padding
     })) shell.style.setProperty(`--${name}`, `${value}px`);
     shell.classList.toggle('side-rails', layout.sideRails);
     shell.classList.toggle('hud-compact', layout.compact);
+    shell.classList.toggle('phone-layout', layout.phone);
+    shell.classList.toggle('phone-portrait', Boolean(layout.portrait));
+    if (layout.phone) for (const [name, value] of Object.entries({
+      'phone-controls-top': layout.controls.y, 'phone-controls-height': layout.controls.height,
+      'phone-controls-left': layout.controls.x, 'phone-controls-width': layout.controls.width
+    })) shell.style.setProperty(`--${name}`, `${value}px`);
   }
   #text(id, text) { const element = this.#get(id); if (element.textContent !== String(text)) element.textContent = text; }
   #show(id, visible) { this.#get(id).hidden = !visible; }
@@ -126,13 +136,10 @@ export default class UI {
     for (const id of ['welcome-assistance','menu-assistance']) this.#get(id).value = assistance;
     document.querySelectorAll('input[name="mode"]').forEach(input => input.checked = input.value === this.#settings.get('mode'));
     this.#get('menu-mode').value = this.#settings.get('mode');
-    this.#get('court-view').value = this.#settings.get('keepNear') ? 'near' : 'ends';
     const bodyHits = this.#settings.get('bodyHits');
     this.#get('body-hits').value = bodyHits ? 'on' : 'off';
     this.#text('guide-body-hits', bodyHits ? 'Fin and tail-edge passes are forgiving, but a direct body hit still loses the point.' : 'Body-hit faults are off: the ball passes through every fish. Racket contacts still count.');
     this.#text('guide-body-rule', bodyHits ? 'A body touch loses the point.' : 'Body touches are ignored while body-hit faults are off.');
-    const endDirections = this.#settings.get('keepNear') ? 'Keep my team near is on: Up/W stays toward the net and Down/S stays away from it after changes of ends.' : 'Up/W is toward the net from the starting end. These directions reverse after changing ends.';
-    this.#text('guide-shot-preparation', `${endDirections} Aim toward the net to attack and away to defend, including diagonals and keys already held when Space is pressed. Sideways alone or no direction selects neutral. Hold Space for power; watch the arrow and colored charge ring. A high ball with a forward aim and a hold over 0.42 seconds becomes a smash. Movement resumes after contact or a missed swing.`);
     for (const id of ['welcome-side', 'menu-side']) this.#get(id).value = this.#settings.get('playerSide');
     this.#get('volume-setting').value = this.#settings.get('volume') * 100;
     this.#text('assistance-description', this.#description[assistance]);
@@ -147,9 +154,17 @@ export default class UI {
     const ready = game.phase === 'ready', finished = game.phase === 'finished';
     const arcade = ready ? this.#settings.get('mode') === 'arcade' : score.mode === 'arcade';
     const players = game.players;
+    const phone = game.phoneLayout;
+    this.#get('court-view').value = game.keepTeamNear ? 'near' : 'ends';
+    this.#get('court-view').disabled = phone;
+    this.#text('court-view-description', phone ? 'On phones your team always stays near, so joystick directions stay consistent.' : 'Keep your team on the close side of the screen, with movement and aiming following the view.');
+    this.#text('guide-movement', phone ? 'Use the left joystick to move. Hold HIT to stop; the joystick then aims. Your team stays at the bottom.' : 'Move into position first. Space stops you; directions then aim the shot. Toward and away are relative to the net, even after changing ends.');
+    this.#text('guide-space', phone ? 'Hold HIT to stop and prepare. Aim up to attack, down to defend, or center the joystick for neutral. Left/right aims across the court. Release HIT to swing.' : 'Press to stop and prepare your shot. Hold toward the net for attack, away for defense, or neither for neutral, including directions already held. Left/right aims across the court. Release Space to swing.');
+    const endDirections = game.keepTeamNear ? 'Your team stays near: Up/W stays toward the net and Down/S stays away from it after changes of ends.' : 'Up/W is toward the net from the starting end. These directions reverse after changing ends.';
+    this.#text('guide-shot-preparation', phone ? 'Move beside the ball before holding HIT. While holding, push the joystick up for attack, down for defense, or center it for neutral. Sideways aims across the court. Hold for power and release to swing; a high ball with upward aim and a hold over 0.42 seconds becomes a smash. Your fish stays still through the swing buffer, then movement resumes. For a serve, use the joystick to choose placement and flight height, then hold and release SERVE.' : `${endDirections} Aim toward the net to attack and away to defend, including diagonals and keys already held when Space is pressed. Sideways alone or no direction selects neutral. Hold Space for power; watch the arrow and colored charge ring. A high ball with a forward aim and a hold over 0.42 seconds becomes a smash. Movement resumes after contact or a missed swing.`);
     this.#text('guide-player-name', `${players[0].name}, the orange fish`);
     this.#text('guide-partner-name', `${players[1].name}, the gold fish,`);
-    this.#get('court').setAttribute('aria-label', `Underwater padel court. You are ${players[0].name}, the orange fish with the lime ring. Move with WASD or arrows. Press Space to stop, then aim toward the net to attack, away to defend, or neither for neutral. Release Space to swing.`);
+    this.#get('court').setAttribute('aria-label', `Underwater padel court. You are ${players[0].name}, the orange fish with the lime ring. ${phone ? 'Move with the joystick. Hold HIT to stop and aim; release to swing.' : 'Move with WASD or arrows. Press Space to stop, then aim toward the net to attack, away to defend, or neither for neutral. Release Space to swing.'}`);
     document.body.classList.toggle('welcoming', ready);
     this.#show('welcome', ready); this.#show('court-label', ready); this.#show('landing-note', ready);
     this.#show('control-dock', !ready && !finished); this.#show('touch-controls', !ready && !finished);
@@ -203,6 +218,17 @@ export default class UI {
     status.dataset.intent = charge?.type ?? 'neutral';
     status.dataset.ready = String(Boolean(charge?.ready));
     status.dataset.overhit = String(Boolean(charge?.overhit));
+    const hit = this.#get('touch-hit');
+    hit.disabled = game.paused || !['serve', 'rally'].includes(game.phase) || (serving && (server.controller.kind !== 'human' || game.serveToss >= 0));
+    if (hit.disabled && game.input.touchActive) game.input.reset();
+    hit.style.setProperty('--shot-charge', `${(charge?.charge ?? 0) * 360}deg`);
+    hit.style.setProperty('--shot-color', charge?.color ?? '#deef91');
+    hit.classList.toggle('charging', Boolean(charge));
+    this.#text('touch-hit-label', serving ? 'SERVE' : 'HIT');
+    this.#text('touch-hit-intent', charge?.label ?? (serving ? 'HOLD FOR POWER' : 'HOLD TO AIM'));
+    hit.setAttribute('aria-label', charge ? `${charge.label}, ${Math.round(charge.charge * 100)} percent. Release to swing.` : 'Hold to stop and aim. Release to hit.');
+    this.#text('touch-stick-label', game.input.preparing ? 'AIM' : serving ? 'PLACE SERVE' : 'MOVE');
+    this.#text('touch-instruction', serving ? 'Left/right: placement. Up: flat. Down: high. Hold SERVE for power.' : game.input.preparing ? 'Up: attack. Down: defense. Center: neutral. Release HIT to swing.' : 'Move into position. Hold HIT, aim, release.');
     this.#text('rally-count', ready ? '1 HUMAN · 3 AI' : `${game.stats.rally} SHOT RALLY · ${this.#settings.get('assistance').toUpperCase()}`);
     this.#show('finish-panel', finished);
     if (finished) {

@@ -71,6 +71,8 @@ export default class Game {
   get paused() { return this.#paused; } get time() { return this.#time; } get input() { return this.#input; }
   get playerLocatorAge() { return this.#time - this.#playerLocatorStartedAt; }
   get viewSign() { return this.#view.sign; }
+  get phoneLayout() { return Boolean(this.#renderer.layout?.phone); }
+  get keepTeamNear() { return this.phoneLayout || this.#settings.get('keepNear'); }
   get lastShot() { return this.#lastShot ? { ...this.#lastShot } : null; } get message() { return this.#message ? { ...this.#message } : null; }
   get landing() { return this.#landing ? { ...this.#landing } : null; } get stats() { return { ...this.#stats }; }
   get serveAttempt() { return this.#serveAttempt; } get serveToss() { return this.#serveToss; }
@@ -132,7 +134,7 @@ export default class Game {
     const player = this.#players[0];
     // Keep the completed point's view until the players actually change ends.
     const end = ['point', 'finished'].includes(this.#phase) ? Math.sign(player.y) : this.#score.end(player.team);
-    if (!this.#view.update(this.#settings.get('keepNear'), end)) return;
+    if (!this.#view.update(this.keepTeamNear, end)) return;
     this.#input.reset();
     for (const local of this.#players) if (local.controller.kind === 'gamepad') {
       local.cancelShot(); local.controller.reset();

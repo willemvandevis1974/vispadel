@@ -51,7 +51,8 @@ export default class BallRenderer {
   radiusAt(position) {
     const p = this.#camera.project(position.x, position.y, position.z);
     const reference = this.#camera.project(0, 0, 1).scale;
-    return MathUtils.clamp(p.scale * .14 * (p.scale / reference) ** BallRenderer.PERSPECTIVE_EMPHASIS, 2.1, 11);
+    const phone = this.#camera.phoneLayout;
+    return MathUtils.clamp(p.scale * .14 * (p.scale / reference) ** BallRenderer.PERSPECTIVE_EMPHASIS * (phone ? 1.15 : 1), phone ? 3.5 : 2.1, 11);
   }
 
   drawShadow(ctx, ball) {

@@ -10,9 +10,10 @@ import PhysicsWorld from '../js/PhysicsWorld.js';
 
 // A canvas/device double lets the actual game loop run deterministically in Node.
 // Physics, players, controllers, rules, and scoring are all the production classes.
-function harness(){
+function harness({width=1200,height=800,touch=false}={}){
   let callback,time=100;
   globalThis.window=new EventTarget();window.devicePixelRatio=1;
+  window.matchMedia=()=>({matches:touch});
   globalThis.document=new EventTarget();
   globalThis.Image=class { complete=false; };
   globalThis.ResizeObserver=class { observe(){} disconnect(){} };
@@ -20,7 +21,7 @@ function harness(){
   globalThis.cancelAnimationFrame=()=>{};
   const gradient={addColorStop(){}};
   const context=new Proxy({createLinearGradient:()=>gradient,createRadialGradient:()=>gradient},{get:(target,key)=>target[key]||(()=>{})});
-  const canvas={clientWidth:1200,clientHeight:800,getContext:()=>context};
+  const canvas={clientWidth:width,clientHeight:height,getContext:()=>context};
   const settings=new Settings(null),game=new Game(canvas,settings);
   return{game,settings,
     key(type,code){const event=new Event(type,{cancelable:true});Object.defineProperty(event,'code',{value:code});window.dispatchEvent(event);},
@@ -63,6 +64,21 @@ test('near-side view follows real changes of ends between points in Arcade and M
     assert.equal(game.phase,'serve');assert.equal(game.viewSign,-1);
     assert.ok(game.players[0].y>0&&game.players[0].y*game.viewSign<0);
     game.dispose();
+  }
+});
+test('phones keep the human near after changing ends without changing the desktop view preference',()=>{
+  for(const touch of [false,true]){
+    const {game,settings,key,advance}=harness({width:390,height:844,touch});
+    game.start();key('keydown','Space');advance(.05);key('keyup','Space');advance(.85);
+    assert.equal(game.phase,'rally');game.ball.stop();
+    assert.equal(game.phoneLayout,touch);assert.equal(settings.get('keepNear'),false);
+    for(let i=0;i<6;i++)game.score.award(i%2);
+    for(const player of game.players)player.place(player.lane*2.35,game.score.end(player.team)*7);
+    advance(.05);
+    assert.equal(game.score.end(0),1);assert.equal(game.viewSign,touch?-1:1);
+    assert.equal(game.keepTeamNear,touch);assert.equal(settings.get('keepNear'),false);
+    key('keydown','Space');key('keydown','ArrowUp');advance(.1);
+    assert.equal(game.input.preview(1).type,touch?'attack':'defense');game.dispose();
   }
 });
 test('near view keeps keyboard movement and shot aim screen-relative and can be switched off without moving the fish',()=>{

@@ -7,6 +7,7 @@ const frame = document.createElement('iframe');
 if(parameters.has('width'))frame.style.width=`${Math.max(320,Number(parameters.get('width'))||430)}px`;
 if(parameters.has('height'))frame.style.height=`${Math.max(240,Number(parameters.get('height'))||768)}px`;
 frame.srcdoc = source.replace('<head>', `<head><base href="../"><script>
+${parameters.get('phone')==='1' ? "const originalMatchMedia=window.matchMedia.bind(window);window.matchMedia=query=>query==='(pointer: coarse)'?{matches:true}:originalMatchMedia(query);" : ''}
 window.__errors=[];addEventListener('error',e=>window.__errors.push(e.message));addEventListener('unhandledrejection',e=>window.__errors.push(String(e.reason)));
 let clock=100,serial=0;const callbacks=new Map();window.requestAnimationFrame=callback=>{callbacks.set(++serial,callback);return serial;};window.cancelAnimationFrame=id=>callbacks.delete(id);
 window.__advance=seconds=>{for(let i=0;i<Math.ceil(seconds*30);i++){clock+=1000/30;const pending=[...callbacks.values()];callbacks.clear();for(const callback of pending)callback(clock);}};
@@ -212,7 +213,8 @@ try {
   }
   await wait(150);w.__advance(.1);
   if(game.phase!=='ready') {
-    const layout=GameLayout.measure(w.innerWidth,w.innerHeight);
+    const probeStyle=w.getComputedStyle(d.querySelector('#safe-area-probe'));
+    const layout=GameLayout.measure(w.innerWidth,w.innerHeight,{touch:w.matchMedia('(pointer: coarse)').matches,insets:{top:parseFloat(probeStyle.paddingTop)||0,bottom:parseFloat(probeStyle.paddingBottom)||0,left:parseFloat(probeStyle.paddingLeft)||0,right:parseFloat(probeStyle.paddingRight)||0}});
     const info=d.querySelector('#game-info').getBoundingClientRect(),tools=d.querySelector('#game-tools').getBoundingClientRect();
     if(layout.sideRails)check('Score and tools stay beside the court viewport',info.right<=layout.viewport.x+.1&&tools.left>=layout.viewport.x+layout.viewport.width-.1);
     check('Scoreboard content fits its side area',d.querySelector('#score-wrap').scrollWidth<=d.querySelector('#score-wrap').clientWidth+1);
@@ -221,6 +223,19 @@ try {
     check('Top-right menu stays on screen',menu.left>=0&&menu.right<=w.innerWidth&&menu.top>=0&&menu.bottom<=w.innerHeight);
     check('Charge meter has been removed from the right side',!d.querySelector('#charge-meter')&&!d.querySelector('#game-tools [role="progressbar"]'));
     report.playingLayout={viewport:[w.innerWidth,w.innerHeight],court:layout.viewport,info:{left:info.left,right:info.right},tools:{left:tools.left,right:tools.right}};
+    if(parameters.get('scene')==='mobile'){
+      check('Phone layout is selected only for a touch phone',layout.phone&&game.phoneLayout&&d.querySelector('#game-shell').classList.contains('phone-layout'));
+      const stick=d.querySelector('#touch-stick').getBoundingClientRect(),hitButton=d.querySelector('#touch-hit').getBoundingClientRect();
+      const visible=r=>r.left>=0&&r.top>=0&&r.right<=w.innerWidth&&r.bottom<=w.innerHeight;
+      check('Both thumb controls are visible and large enough',visible(stick)&&visible(hitButton)&&Math.min(stick.width,stick.height,hitButton.width,hitButton.height)>=88);
+      const overlaps=r=>r.left<layout.viewport.x+layout.viewport.width&&r.right>layout.viewport.x&&r.top<layout.viewport.y+layout.viewport.height&&r.bottom>layout.viewport.y;
+      check('Thumb controls do not cover the court',!overlaps(stick)&&!overlaps(hitButton));
+      check('Phone keeps the human near',game.keepTeamNear&&game.players[0].y*game.viewSign<0);
+      check('Phone guide describes HIT and joystick',d.querySelector('#guide-space').textContent.includes('HIT')&&d.querySelector('#guide-movement').textContent.includes('joystick'));
+      check('Phone uses a single shot button',!d.querySelector('#touch-attack')&&!d.querySelector('#touch-defense')&&Boolean(d.querySelector('#touch-hit')));
+      report.phoneControls={stick:{x:stick.x,y:stick.y,width:stick.width,height:stick.height},hit:{x:hitButton.x,y:hitButton.y,width:hitButton.width,height:hitButton.height}};
+    }
+
   }
   report.snapshot=game.snapshot();
   const finalPixels=context.getImageData(0,0,canvas.width,canvas.height).data;

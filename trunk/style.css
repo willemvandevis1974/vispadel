@@ -1003,12 +1003,6 @@ select option {
   font-weight:700;
   letter-spacing:.7px
 }
-.touch-hits #touch-attack {
-  background:#dbed8c2e;
-  border-color:#dbed8c;
-  color:var(--lime);
-  margin-bottom:20px
-}
 .noscript {
   position:absolute;
   inset:0;
@@ -1418,9 +1412,6 @@ select option {
     height:55px;
     font-size:8px
   }
-  .touch-hits #touch-attack {
-    margin-bottom:10px
-  }
   .point-toast {
     top:30%
   }
@@ -1674,7 +1665,6 @@ body:not(.welcoming) .touch-controls {
   right:12px
 }
 body:not(.welcoming) .touch-hits { flex-direction:column }
-body:not(.welcoming) .touch-hits #touch-attack { margin:0 }
 @media(max-width:650px) {
   body.welcoming .game-tools { top:20px; right:18px; width:150px; bottom:20px }
   body.welcoming .game-tools .top-actions { gap:2px }
@@ -1697,3 +1687,95 @@ body:not(.welcoming) .touch-hits #touch-attack { margin:0 }
     transition:none!important
   }
 }
+
+/* Phone play reserves a clear court above the thumbs. Desktop rules stay intact. */
+#safe-area-probe {
+  position:fixed; inset:0; visibility:hidden; pointer-events:none;
+  padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);
+}
+.touch-move { display:flex; flex-direction:column; align-items:center; gap:8px }
+.touch-move>span { color:#b7d1bd; font-size:10px; font-weight:700; letter-spacing:1.4px }
+.touch-instruction { display:none }
+#touch-hit {
+  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px;
+  border:4px solid transparent;
+  background:linear-gradient(#144e4f,#0c3e45) padding-box,conic-gradient(var(--shot-color,#deef91) var(--shot-charge,0deg),#7eafa171 0) border-box;
+  color:var(--lime); padding:5px; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none;
+}
+#touch-hit strong { font-size:18px; letter-spacing:1px }
+#touch-hit span { font-size:8px; line-height:1.3; letter-spacing:.5px }
+#touch-hit.charging { color:var(--shot-color); box-shadow:0 0 22px #deef9120 }
+#touch-hit:disabled { opacity:.4 }
+.phone-layout { --phone-safe-top:env(safe-area-inset-top,0px); --phone-safe-bottom:env(safe-area-inset-bottom,0px); --phone-safe-left:env(safe-area-inset-left,0px); --phone-safe-right:env(safe-area-inset-right,0px) }
+.phone-layout #court { touch-action:none; user-select:none; -webkit-user-select:none }
+body:not(.welcoming) .phone-layout .topbar { display:none }
+body:not(.welcoming) .phone-layout .game-info {
+  top:calc(var(--phone-safe-top) + 8px); left:calc(var(--phone-safe-left) + 12px);
+  width:calc(100% - var(--phone-safe-left) - var(--phone-safe-right) - 136px);
+  bottom:auto; gap:0; overflow:visible;
+}
+#game-shell.phone-layout #game-info .score-wrap { padding:6px 8px; border-radius:7px; background:#05333fc9 }
+.phone-layout #game-info .score-caption { display:none }
+.phone-layout #game-info .score-head { font-size:7px; padding-top:0; line-height:12px }
+#game-shell.phone-layout #game-info .score-row { height:23px; font-size:11px }
+.phone-layout #game-info .score-row strong { font-size:18px }
+.phone-layout #game-info .team-name small,.phone-layout #game-info .team-label { display:none }
+.phone-layout #game-info .team-short { display:inline }
+.phone-layout #game-info .point-toast {
+  position:fixed; left:50%; top:calc(var(--phone-safe-top) + 92px); transform:translateX(-50%);
+  width:min(320px,calc(100% - 32px)); text-align:center; background:#073b45ed;
+}
+body:not(.welcoming) .phone-layout .game-tools {
+  top:calc(var(--phone-safe-top) + 12px); right:calc(var(--phone-safe-right) + 12px);
+  left:auto; bottom:auto; width:104px;
+}
+#game-shell.phone-layout .game-tools .top-actions { display:flex; flex-direction:row; gap:8px; justify-content:flex-end }
+.phone-layout .game-tools .icon-button,.phone-layout .game-tools .menu-button { width:46px; height:46px; padding:10px; flex:none }
+.phone-layout .game-tools .menu-button>span,.phone-layout #fullscreen-button { display:none }
+.phone-layout .game-tools .menu-button svg { width:24px; height:24px }
+body:not(.welcoming) .phone-layout .game-tools .footer-right { display:none }
+.phone-layout #game-info .control-dock,.phone-layout #game-info .play-hint,.phone-layout #game-info .shot-feedback { display:none }
+body:not(.welcoming) .phone-layout .touch-controls:not([hidden]) {
+  display:flex; justify-content:space-between;
+  top:var(--phone-controls-top); left:var(--phone-controls-left); right:auto; bottom:auto;
+  width:var(--phone-controls-width); height:var(--phone-controls-height);
+  transform:none; align-items:center;
+  user-select:none; -webkit-user-select:none; -webkit-touch-callout:none;
+}
+body:not(.welcoming) .phone-layout .touch-stick,
+body:not(.welcoming) .phone-layout .touch-hits button { width:96px; height:96px }
+.phone-layout .touch-stick {
+  background:radial-gradient(circle,#8fb7a61a 0 15%,transparent 16%),#124a4a91;
+  border:2px solid #b7d3bf65;
+}
+.phone-layout .touch-stick>span { width:42px; height:42px; background:#c4e2ad55 }
+body:not(.welcoming) .phone-portrait .touch-controls:not([hidden]) {
+  display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:12px;
+  padding:12px 0 2px; border-top:1px solid #b4d3bd25;
+}
+body:not(.welcoming) .phone-portrait .touch-stick,
+body:not(.welcoming) .phone-portrait .touch-hits button { width:clamp(88px,26vw,112px); height:clamp(88px,26vw,112px) }
+.phone-portrait .touch-instruction { display:block; margin:0; color:#adcbb8; font-size:11px; line-height:1.6; text-align:center; pointer-events:none }
+.phone-layout:not(.phone-portrait) .game-info { max-width:330px }
+body:not(.welcoming) .phone-layout:not(.phone-portrait) .game-info { top:calc(var(--phone-safe-top) + 3px) }
+.phone-layout:not(.phone-portrait) #game-info .score-wrap { display:flex; gap:14px; padding:4px 8px }
+.phone-layout:not(.phone-portrait) #game-info .score-head { display:none }
+.phone-layout:not(.phone-portrait) #game-info .score-row { flex:1; height:30px }
+.phone-layout:not(.phone-portrait) #game-info .point-toast { top:calc(var(--phone-safe-top) + 58px) }
+body:not(.welcoming) .phone-layout:not(.phone-portrait) .game-tools { top:calc(var(--phone-safe-top) + 3px) }
+.phone-layout:not(.phone-portrait) #touch-hit strong { font-size:16px }
+.phone-layout .panel-dialog,.phone-layout .guide-dialog { max-height:calc(100dvh - var(--phone-safe-top) - var(--phone-safe-bottom) - 24px) }
+.phone-layout .panel-dialog button,.phone-layout .guide-dialog button { min-height:44px }
+.phone-layout .guide-controls kbd { display:none }
+.phone-layout .guide-controls p { display:block }
+.phone-layout .guide-controls b { margin:0 0 8px }
+body.welcoming .phone-layout .welcome-area {
+  top:calc(var(--phone-safe-top) + 86px); bottom:calc(var(--phone-safe-bottom) + 42px);
+  max-height:none; overflow:auto; scrollbar-width:thin;
+}
+body.welcoming .phone-portrait .welcome-area { width:min(350px,calc(100% - 40px)) }
+body.welcoming .phone-portrait .welcome h1 { font-size:clamp(36px,10vw,48px); margin:8px 0 12px; letter-spacing:-1.5px }
+body.welcoming .phone-portrait .welcome .intro { font-size:13px; margin:10px 0 16px }
+body.welcoming .phone-layout .game-tools { top:calc(var(--phone-safe-top) + 18px) }
+body.welcoming .phone-layout .topbar { padding-top:calc(var(--phone-safe-top) + 18px) }
+.phone-layout .finish-panel { max-height:calc(100dvh - var(--phone-safe-top) - var(--phone-safe-bottom) - 24px); overflow:auto }

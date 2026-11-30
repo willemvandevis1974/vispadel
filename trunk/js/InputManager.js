@@ -14,6 +14,9 @@ export default class InputManager {
   #enabled = false;
   #canPrepare;
   #preparing = false;
+  #touchPreparing = false;
+  #clearTouch = () => {};
+  #touchActive = () => false;
   #resetListeners = new Set();
   #view;
   constructor(onPause, onInterrupt = onPause, canPrepare = () => true, view = new CourtView()) {
@@ -27,11 +30,14 @@ export default class InputManager {
     // Focus can move to browser controls while the court remains visible.
     // Clear held inputs here; only a hidden document should auto-pause play.
     window.addEventListener('blur', () => this.reset(), options);
+    window.addEventListener('orientationchange', () => this.reset(), options);
+    globalThis.screen?.orientation?.addEventListener('change', () => this.reset(), options);
     document.addEventListener('visibilitychange', () => { if (document.hidden) { this.reset(); this.#onInterrupt(); } }, options);
   }
   set enabled(value) { this.#enabled = value; this.reset(); }
   get enabled() { return this.#enabled; }
   get preparing() { return this.#preparing && this.#canPrepare(); }
+  get touchActive() { return this.#touchActive(); }
   onReset(listener) { this.#resetListeners.add(listener); return () => this.#resetListeners.delete(listener); }
   get charge() { return Math.max(...Object.values(this.#charges)); }
   preview(end = -1) {
@@ -47,11 +53,12 @@ export default class InputManager {
     this.#setKey(event.code, down);
   }
   #setKey(code, down) {
-    const type = code === 'Space' ? 'space' : code === 'TouchAttack' ? 'attack' :
+    const type = code === 'Space' || code === 'TouchHit' ? 'space' : code === 'TouchAttack' ? 'attack' :
       code === 'TouchDefense' ? 'defense' : null;
     const wasHeld = type && this.#held(type);
-    if (code === 'Space' && down && !wasHeld && this.#canPrepare()) {
+    if ((code === 'Space' || code === 'TouchHit') && down && !wasHeld && this.#canPrepare()) {
       this.#preparing = true;
+      this.#touchPreparing = code === 'TouchHit';
     }
     if (down) this.#keys.add(code); else this.#keys.delete(code);
     if (type && wasHeld && !this.#held(type)) {
@@ -68,16 +75,18 @@ export default class InputManager {
       this.#suppressed.delete(type);
       this.#charges[type] = 0;
       this.#preparing = false;
+      this.#touchPreparing = false;
     }
   }
   #held(type) {
-    return type === 'space' ? this.#keys.has('Space') : type === 'attack' ? this.#keys.has('TouchAttack') : this.#keys.has('TouchDefense');
+    return type === 'space' ? this.#keys.has('Space') || this.#keys.has('TouchHit') : type === 'attack' ? this.#keys.has('TouchAttack') : this.#keys.has('TouchDefense');
   }
   #direction(aiming = false) {
     // Held movement keys become shot directions immediately when Space stops the player.
     const held = code => this.#keys.has(code);
-    const x = Number(held('KeyD') || held('ArrowRight')) - Number(held('KeyA') || held('ArrowLeft')) + (aiming ? 0 : this.#virtual.x);
-    const y = Number(held('KeyW') || held('ArrowUp')) - Number(held('KeyS') || held('ArrowDown')) - (aiming ? 0 : this.#virtual.y);
+    const useStick = !aiming || this.#touchPreparing;
+    const x = Number(held('KeyD') || held('ArrowRight')) - Number(held('KeyA') || held('ArrowLeft')) + (useStick ? this.#virtual.x : 0);
+    const y = Number(held('KeyW') || held('ArrowUp')) - Number(held('KeyS') || held('ArrowDown')) - (useStick ? this.#virtual.y : 0);
     return this.#view.vector(MathUtils.normalize(x, y));
   }
   #command(release, end) {
@@ -95,29 +104,70 @@ export default class InputManager {
   }
   bindTouch(stick, buttons) {
     let pointer = null;
+    const bindingOptions = () => {
+      const abort = new AbortController();
+      this.#abort.signal.addEventListener('abort', () => abort.abort(), { once: true });
+      return { signal: abort.signal };
+    };
+    const options = bindingOptions(), buttonPointers = new Map();
+    const capture = (element, id) => element.setPointerCapture(id);
+    const releaseCapture = (element, id) => {
+      if (id !== null && element.hasPointerCapture?.(id)) element.releasePointerCapture(id);
+    };
     const update = event => {
       const rect = stick.getBoundingClientRect();
       const x = (event.clientX - rect.left - rect.width / 2) / (rect.width * 0.32);
       const y = (event.clientY - rect.top - rect.height / 2) / (rect.height * 0.32);
-      this.#virtual = MathUtils.normalize(x, y);
+      const length = Math.hypot(x, y), deadZone = .16;
+      const magnitude = Math.min(1, Math.max(0, (length - deadZone) / (1 - deadZone)));
+      this.#virtual = length ? { x: x / length * magnitude, y: y / length * magnitude } : { x: 0, y: 0 };
       stick.style.setProperty('--stick-x', `${this.#virtual.x * 24}px`);
       stick.style.setProperty('--stick-y', `${this.#virtual.y * 24}px`);
     };
-    stick.addEventListener('pointerdown', event => { if (!this.#enabled) return; pointer = event.pointerId; stick.setPointerCapture(pointer); update(event); });
-    stick.addEventListener('pointermove', event => { if (event.pointerId === pointer) update(event); });
-    const release = () => { pointer = null; this.#virtual = { x: 0, y: 0 }; stick.style.setProperty('--stick-x', '0px'); stick.style.setProperty('--stick-y', '0px'); };
-    stick.addEventListener('pointerup', release); stick.addEventListener('pointercancel', release); stick.addEventListener('lostpointercapture', release);
+    const releaseStick = () => {
+      const previous = pointer; pointer = null;
+      this.#virtual = { x: 0, y: 0 };
+      stick.style.setProperty('--stick-x', '0px'); stick.style.setProperty('--stick-y', '0px');
+      releaseCapture(stick, previous);
+    };
+    stick.addEventListener('pointerdown', event => {
+      if (!this.#enabled || pointer !== null) return;
+      event.preventDefault(); pointer = event.pointerId; capture(stick, pointer); update(event);
+    }, options);
+    stick.addEventListener('pointermove', event => { if (pointer !== null && event.pointerId === pointer) update(event); }, options);
+    stick.addEventListener('pointerup', event => { if (pointer !== null && event.pointerId === pointer) releaseStick(); }, options);
+    for (const type of ['pointercancel', 'lostpointercapture']) stick.addEventListener(type, event => {
+      if (pointer !== null && event.pointerId === pointer) this.reset();
+    }, options);
     for (const [type, button] of Object.entries(buttons)) {
-      const key = type === 'attack' ? 'TouchAttack' : 'TouchDefense';
-      button.addEventListener('pointerdown', event => { if (!this.#enabled) return; event.preventDefault(); button.setPointerCapture(event.pointerId); this.#setKey(key, true); });
-      button.addEventListener('pointerup', () => this.#setKey(key, false));
-      button.addEventListener('pointercancel', () => { this.#keys.delete(key); this.#charges[type] = 0; this.#suppressed.delete(type); });
+      const key = type === 'hit' ? 'TouchHit' : type === 'attack' ? 'TouchAttack' : 'TouchDefense';
+      const buttonOptions = bindingOptions();
+      buttonPointers.set(button, null);
+      button.addEventListener('pointerdown', event => {
+        if (!this.#enabled || button.disabled || buttonPointers.get(button) !== null) return;
+        event.preventDefault(); buttonPointers.set(button, event.pointerId); capture(button, event.pointerId); this.#setKey(key, true);
+      }, buttonOptions);
+      button.addEventListener('pointerup', event => {
+        if (buttonPointers.get(button) === null || event.pointerId !== buttonPointers.get(button)) return;
+        buttonPointers.set(button, null);
+        if (button.disabled) this.reset(); else this.#setKey(key, false);
+        releaseCapture(button, event.pointerId);
+      }, buttonOptions);
+      for (const eventType of ['pointercancel', 'lostpointercapture']) button.addEventListener(eventType, event => {
+        if (buttonPointers.get(button) !== null && event.pointerId === buttonPointers.get(button)) this.reset();
+      }, buttonOptions);
     }
+    this.#touchActive = () => pointer !== null || [...buttonPointers.values()].some(id => id !== null);
+    this.#clearTouch = () => {
+      releaseStick();
+      for (const [button, id] of buttonPointers) { buttonPointers.set(button, null); releaseCapture(button, id); }
+    };
   }
   reset() {
     this.#keys.clear(); this.#released = null; this.#charges = { space: 0, attack: 0, defense: 0 };
-    this.#suppressed.clear(); this.#virtual = { x: 0, y: 0 }; this.#preparing = false;
+    this.#suppressed.clear(); this.#virtual = { x: 0, y: 0 }; this.#preparing = false; this.#touchPreparing = false;
+    this.#clearTouch();
     for (const listener of this.#resetListeners) listener();
   }
-  dispose() { this.#abort.abort(); this.#resetListeners.clear(); }
+  dispose() { this.reset(); this.#abort.abort(); this.#resetListeners.clear(); }
 }
