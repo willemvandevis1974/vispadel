@@ -1,0 +1,154 @@
+# Deep Court
+
+A browser-based, underwater doubles padel game. You play an orange fish who walks on his tail and holds a racket with his pectoral fin. The gold fish is your AI partner; the blue and purple fish play the other side. Each new game draws four different names from WillemVis, WillemHoef, Wim, Francien, Rianne, Niels, Pim, Pieter, Albert, Joris, Melvin, and Hans.
+
+## Run
+
+From this directory, with Node.js 20 or newer:
+
+```sh
+npm start
+```
+
+Open **http://127.0.0.1:8080**. No installation, build step, CDN, or runtime dependencies are needed. Use `PORT=8081 npm start` to choose another port. ES modules and audio loading require an HTTP server rather than opening `index.html` as a local file.
+
+## Controls
+
+| Input | Action |
+| --- | --- |
+| Enter | Start the game from the welcome screen |
+| WASD or arrow keys | Walk; while preparing with Space, aim without moving |
+| A/D or left/right before serving | Adjust serve placement from middle (T) to glass; the fish shifts its stance |
+| Toward / away from the net before serving | Flatter, faster serve / higher, slower serve; directions reverse after changing ends |
+| Tap / hold Space before serving | Tap for soft and short; hold for more pace and depth; excessive charge can fault |
+| Press Space, then hold toward the net and release Space | Attack; a high contact after a hold over 0.42 seconds becomes a smash |
+| Press Space, then hold away from the net and release Space | Defense; hold over 0.3 seconds for a lob |
+| Space without forward/back aim, release | Neutral; controlled groundstroke / volley, or bandeja under a high ball |
+| Space then backward aim, hold at least 0.65 seconds near your back glass | Powered own-glass return |
+| Escape | Pause / resume |
+| Top-right menu | Space controls, assistance, camera, volume, new game, rules and strokes |
+| Top-right expand button | Toggle browser fullscreen |
+
+The orange fish has a lime ground ring and a **YOU** label. At the start of each game and whenever the players change ends, a pulsing ring and arrow highlight your fish for four seconds, then fade away. The indicator starts when your fish moves to the new end. Walk into racket range; none of the assistance levels moves the player. Hit on release. Short input buffering becomes more generous with assistance. Touch devices get a movement stick and two hold/release buttons.
+
+**Stop and aim** is the default Space control mode. Move into racket range, then press Space to stop immediately and prepare your shot. Direction keys now affect the hit without moving the fish. Held directions select the shot immediately, even when pressed before Space: Up/W attacks and Down/S defends from the starting end, including diagonals. These directions reverse after changing ends. Sideways alone or no direction selects neutral. Hold a direction and release Space to swing. The fish stays still through the short hit buffer, then movement resumes after contact or a missed swing. A colored arrow shows the aiming direction and shot intention.
+
+Choose **Space controls → Move while charging** in the menu to restore the previous controls immediately. The choice persists between visits. Serving keeps its placement controls in both modes. Touch/gamepad buttons keep their existing movement behavior.
+
+The direction at release chooses the intention; left/right aims across the court, and sideways alone stays neutral. Toward/away is relative to the net, including after changing ends. In either mode, release the forward/back direction before Space for a neutral bandeja. A filling arc around your fish’s ground ring shows charge: orange for attack, blue for defense, and lime for neutral. The smash-power notch glows when a high ball is in reach and a smash is ready. The arc disappears on release. Holding adds power; neutral shots stay controlled at every charge and never become smashes or lobs. Touch and gamepad attack/defense buttons remain direct choices. Space is the only keyboard hit button; aim backward for defense.
+
+Switching tabs or hiding the game automatically pauses play. Losing keyboard focus while the game stays visible only clears held controls; it does not open the pause menu.
+
+Choose **Your side** before starting: left or right, viewed facing the net. Your partner takes the other side, and the opposing AI also keeps fixed left/right roles. Serving still alternates between service boxes; the AI server then recovers to its assigned playing side. Changing the side setting during a match applies to the next game, preserving the receiving order.
+
+The playing camera uses the available screen height. On wider screens the score, hints, and keyboard controls sit beside the court, with the menu and help on the opposite edge. Portrait screens use compact corner information and side touch controls.
+
+In **Menu → Court view**, choose **Keep my team near** to stay on the close side of the screen throughout a game. The choice is saved and applies immediately. Real changes of ends and service order continue; the view turns when players move to the new end. Keyboard, touch, and local gamepad movement and aiming follow the view, so Up/W stays toward the net. **Follow changes of ends** restores the original view. This option works with both camera modes and both game formats.
+
+Serve placement persists when you release left/right. Forward/backward aim also selects the flight shape: toward the net makes a flatter, faster serve, away makes a higher, slower arc, and neither keeps the standard arc. The mapping reverses after changing ends and works with diagonal aim. At controlled power the selected landing stays the same; loft changes height and travel time. The trajectory preview shows the chosen shape, which locks with the release-time aim during the service motion. A tap gives a soft serve landing about 1.5–2 metres beyond the net. Holding Space increases both pace and depth, reaching about 6 metres at controlled high power. Serve width stays where you aim it at every power: a soft serve aimed fully wide can bounce in the correct box and then hit the side fence, which is a fault. A deeper wide serve can reach the glass instead and stay in play. Release to lock stance and power, bounce the ball, and serve underhand. Excessive charge adds speed and lift without correcting the landing back into the box. This can produce an outside-box serve or a glass-first fault. Fence contacts and outside-box landings both give a second serve on the first attempt; either fault on the second attempt loses the point. The player’s charge ring marks the safe-power limit and turns coral in the risk band, and the trajectory preview shows the actual first surface contact rather than guaranteeing an in-box bounce. The safe charge window is larger with more assistance. AI servers use the same power model and can occasionally overhit too. Preview indicators remain hidden for AI serves.
+
+To defend through your own back glass, stand within 1.5 metres of it, aim backward, hold Space for at least 0.65 seconds, and release near the ball. The preview changes to **GLASS RETURN** when the gesture is ready. Elsewhere, or with a shorter hold, backward defense still allows a lob. Charge affects the incoming speed and distance of the reflected return.
+
+Contact height, bounce timing, glass history, positioning, aiming, and charge select the stroke. The repertoire includes forehand, backhand, volley, half-volley, bandeja, víbora, smash, bajada, rulo, gancho, lob, chiquita, dejada, dormilona, and contrapared. The in-game **?** guide describes each combination.
+
+An exceptional smash within 1.1 metres of the net can leave the court after its first legal bounce. It requires contact at least 2.65 metres high, at least 85% charge, and excellent contact quality (0.94 or better). Aim straight ahead for a por cuatro over the 4 m back wall, or diagonally for a por tres over the 3 m side fence. These are real trajectories using the ordinary floor rebound and drag: a defender can still return the ball before it exits. The point announcement names the finish only when the ball actually clears the enclosure after a legal bounce. Weaker, lower, stretched, and more distant smashes keep their ordinary behavior.
+
+- **Precise:** short timing window, close reach, manual aim, no landing marker.
+- **Balanced:** moderate timing and reach assistance, modest aim correction.
+- **Relaxed:** larger timing and reach windows, stronger aim correction.
+
+## Formats and rules
+
+**Arcade** is an explicitly shortened format: first to 11 points, win by two; service changes every two points and every point after 10–10. Ends change every six points. It uses the same rally rules as Match.
+
+**Match** uses advantage scoring, best of three sets, six-game sets with a two-game margin, and seven-point tie-breaks at 6–6. The four-player service order, alternating service boxes, designated receivers, tie-break service sequence, and changes of ends are automatic.
+
+The court is 10 × 20 m, with 6.95 m service lines, a 0.88–0.92 m net, 3 m back glass with fence above, and side glass near the back corners. The middle side enclosure is mesh. Serves bounce before an underhand contact, go diagonally, and have two attempts. Serve lets retain the correct attempt. Glass-first shots, serve-to-fence faults, double floor bounces, consecutive team contacts, body touches, own-fence returns, and balls over the enclosure are adjudicated. Back-glass and side-glass contacts can follow each other in either order without consuming another floor bounce. Own-glass returns and reaching over for a ball that returns after a legal bounce remain possible. This arena has no authorized out-of-court play.
+
+Rules reference: [International Padel Federation, Rules of Padel, application 1 January 2026](https://www.padelfip.com/wp-content/uploads/2025/12/FIP_Rules-of-Padel.pdf). Tournament administration such as injury breaks and conduct penalties is outside this game’s scope.
+
+## Structure
+
+Each game class lives in its own ES module and keeps internal state in JavaScript `#private` fields. State is changed through methods; snapshots return copies.
+
+| Class | Responsibility |
+| --- | --- |
+| `Game` | Fixed 120 Hz simulation, match phases, orchestration, and host API |
+| `FishNames` | Random selection without duplicate names in a game |
+| `GameLayout` | Shared court viewport and side information geometry |
+| `CourtView` | Shared view orientation and conversion of local inputs to court coordinates |
+| `Court` | Dimensions, service boxes, glass / fence geometry |
+| `Ball`, `Player` | Entity state and controlled movement / contact operations |
+| `BodyCollider` | Rounded fish body core, excluding decorative fins and tail edges |
+| `PhysicsWorld` | 3D trajectories, water drag, net / wall / floor collisions, prediction |
+| `FenceRebound` | 50% mesh deflections, preserving inward motion and limiting rebound energy |
+| `InterceptionPlanner` | Reachable contacts and deliberate back-glass receiving tactics |
+| `RallyRules` | Rally and service adjudication, separate from physics |
+| `Scoreboard` | Games, sets, tie-breaks, service rotation, changes of ends |
+| `ShotSelector` | Contextual strokes, spin, aiming, timing quality, assistance |
+| `ShotIntent` | Direction relative to the net and deliberate own-glass gesture, shared by inputs and preview |
+| `ServePlanner` | Persistent placement, stance, directional loft, charge, overhit trajectories and first-contact previews |
+| `WallReturnPlanner` | Two-leg own-glass returns that account for water drag and glass energy loss |
+| `PlayerController` | Base command contract |
+| `KeyboardController`, `AIController`, `GamepadController`, `RemoteController` | Interchangeable input implementations |
+| `InputManager` | Keyboard / touch state, hold/release timing, input clearing |
+| `Camera`, `Renderer`, `ParticleSystem` | Perspective projection, canvas drawing, bubbles / contact effects |
+| `BallRenderer` | Emphasized perspective size, spherical shading, short bubble wake, soft shadow and impact compression |
+| `AudioManager` | Decoded MP3 samples, muffling filter, stereo placement, ambient buffer loop |
+| `Settings`, `UI` | Validated persistence and accessible HTML controls / dialogs |
+
+Rendering is 2D canvas with perspective projection of 3D positions. The ball grows more noticeably toward the camera, with spherical shading, a crisp edge, a short wake of translucent bubbles that rise and fade, and a soft ground shadow. Floor contacts disturb a little silt; wall contacts release brief bubble sprays and subtly compress the ball at impact. These depth cues use no height line or additional markers. The size emphasis is visual; physical ball size and hit rules stay the same. The camera gently follows play while keeping the enclosure in frame; the menu can switch to a fixed view. Ball motion uses exponential water drag, reduced effective gravity, surface-specific restitution, and separately modelled topspin / slice and sidespin. It is a stylized underwater adaptation rather than a fluid simulation.
+
+## Additional player inputs
+
+All four slots consume the same command shape:
+
+```js
+{ move: { x: 0, y: 0 }, aim: { x: 0, y: 0 },
+  planted: false, // optional; stop immediately while preparing or buffering a hit
+  shot: null /* or { type: 'attack' | 'neutral' | 'defense', charge: 0..1 } */ }
+```
+
+The `shot` is a single release event, not a held button. It may include its own `aim` vector captured at release; otherwise the command's top-level `aim` is used. Movement uses court coordinates: positive x is court-right, positive y points toward the far end. Analog magnitudes remain proportional; diagonal input is normalized. The keyboard resolves Space direction relative to the player's current end; other controllers can submit a shot type directly. Local controller context includes `viewSign` (1 or -1) for adapting screen directions. Remote commands continue to use court coordinates regardless of the local viewing option.
+
+For example, in the browser console:
+
+```js
+const { game, controllers } = window.deepCourt;
+
+// Replace your partner in slot 1 with a second human's gamepad (A attacks; B defends).
+game.setController(1, new controllers.GamepadController(0));
+
+// Replace opponent slot 2 with a transport-independent remote input.
+const remote = new controllers.RemoteController();
+game.setController(2, remote);
+remote.submit({
+  sequence: 1,
+  move: { x: 0.4, y: -0.2 },
+  aim: { x: -0.5, y: 0 },
+  shot: { type: 'defense', charge: 0.6 }
+});
+```
+
+`RemoteController` bounds inputs, rejects stale sequence numbers, emits each shot once, and stops movement after 300 ms without fresh commands. A network transport, lobby, server authority, synchronization, and latency compensation are **not implemented**. They can feed commands into this boundary later. Additional keyboard layouts should subclass `PlayerController` with their own key mapping rather than sharing the first player's input state.
+
+AI uses predicted trajectories including rebounds, divides court coverage with its partner, and waits for the service bounce. For fast balls with a reachable return after the back-glass rebound, it lets the inbound ball pass and positions its racket for the slower return. It keeps that plan as the ball slows, takes short balls directly, and replans immediately after surface contacts. Deep low glass returns favor lobs; high glass returns can become bajadas. It lines up its racket beside the interception point, yields to an incoming ball when waiting or recovering, and sidesteps nearby ball paths within its own lane. For double-glass corner returns, late-preparation mistakes depend on how far the AI is from its planned racket stance; a settled player attempts the return. A late-preparation mistake makes it recover and miss the ball rather than chase the ball with an inactive racket. It obeys the same movement limits, shot selection, and rally rules as human players.
+
+After a first-serve fault, AI uses controlled second-serve power and a target toward the middle, with margin from the side fence and service line. Fence impacts play a distinct metallic rattle through the underwater audio filter. Each actual fence contact has a 50% chance of an uneven sideways or vertical kick, with no extra rebound energy. Glass remains predictable. Predictions do not sample future random kicks; the AI reacts when a fence impact changes the actual trajectory. A serve touching the fence still faults.
+
+The fish hold broad, round padel faces on short grips close to their bodies. Their larger faces give every assistance level extra racket reach. Body-contact faults remain enabled in both modes. Contact uses a small rounded body core rather than a full-height cylinder, so fin and tail-edge passes do not count. A direct torso hit still loses the point; valid racket contacts take priority, including buffered swings when the ball moves into range during a physics step. Player movement and swing timing remain manual.
+
+## Checks
+
+```sh
+npm run check
+npm test
+```
+
+The Node suite covers scoring, rule decisions, trajectory / collision behavior, contextual strokes, remote inputs, persistence, and deterministic full-game simulation. Browser checks are at `/tests/browser.html?scene=game`; `welcome`, `menu`, `guide`, and `simulation` are also supported. The browser fixture controls the animation clock, exercises real DOM inputs and dialogs, checks actual canvas pixels and MP3 decoding, and reports its JSON results to the console and development server. Its final `/__qa__` reporting request returns 204 with the supplied server. On a basic static server it returns 404 instead; the report remains readable in the console and server log.
+
+## Assets
+
+All images and MP3s are in `resources/`. The fish, icon, and underwater sound effects are original procedural assets. There are no external artwork, font, or sound dependencies.
+
+Regenerate the SVG fish and icon with `node tools/generate-art.js`. Regenerate the MP3s with `python3 tools/generate-audio.py /path/to/libmp3lame`; append an asset name, such as `fence`, to regenerate just that sound. That development utility requires an available LAME shared library. Neither generator is needed to run the game.

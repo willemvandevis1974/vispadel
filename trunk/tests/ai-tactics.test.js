@@ -1,0 +1,101 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import AIController from '../js/AIController.js';
+import InterceptionPlanner from '../js/InterceptionPlanner.js';
+import PhysicsWorld from '../js/PhysicsWorld.js';
+import ServePlanner from '../js/ServePlanner.js';
+import Court from '../js/Court.js';
+import Ball from '../js/Ball.js';
+import Player from '../js/Player.js';
+import Scoreboard from '../js/Scoreboard.js';
+import RallyRules from '../js/RallyRules.js';
+import ShotSelector from '../js/ShotSelector.js';
+
+test('AI second serves use controlled power and middle placement at both ends and service boxes',()=>{
+  for(const end of [-1,1])for(const box of [-1,1])for(let seed=1;seed<=40;seed++){
+    const ai=new AIController(seed);ai.reset();
+    const serve=new ServePlanner();serve.reset(box*2.65,end);
+    const player={id:2,team:1,lane:1,x:box*2.65,y:end*8.4};
+    let shot;
+    for(let i=0;i<160&&!shot;i++){
+      const command=ai.sample({player,end,ball:{active:false},rules:{},phase:'serve',server:2,
+        serveAge:i/120,serveAttempt:2,servePlacement:serve.placement},1/120);
+      serve.update(command.aim.x,1/120);shot=command.shot;
+    }
+    assert.ok(shot&&shot.charge>=.44&&shot.charge<=.54);
+    assert.ok(serve.placement>=.16&&serve.placement<=.36);
+    serve.setPower(shot.charge);
+    const start={x:serve.stance.x-box*.3,y:end*8.05,z:.657};
+    const score=new Scoreboard();if(end===-1)for(let i=0;i<4;i++)score.award(0);
+    assert.equal(score.end(1),end);
+    const court=new Court(),rules=new RallyRules(court,score),ball=new Ball();
+    rules.beginServe(player,serve.stance.x,0);ball.place(start.x,start.y,start.z);ball.launch(serve.velocity(start),-.5);
+    const physics=new PhysicsWorld(court,()=>{},()=>.9);
+    for(let step=0;step<330&&!rules.result;step++)physics.step(ball,rules,1/120);
+    assert.notEqual(rules.result?.type,'fault',JSON.stringify({end,box,seed,result:rules.result}));
+  }
+});
+
+test('AI chooses a slower back-glass return for a fast legal ball and keeps that plan as it slows',()=>{
+  for(const end of [-1,1]){
+    const ball=new Ball();ball.place(-end*2,end*5,.8);ball.launch({x:0,y:end*9,z:3});
+    const player={id:0,team:0,lane:1,x:-end*2.72,y:end*7,controller:{kind:'ai',waitingForGlass:false}};
+    const path=new PhysicsWorld(new Court()).predict(ball,end,3.5,1),planner=new InterceptionPlanner();
+    const plan=planner.choose([player],path,ball,end);
+    assert.ok(path.some(point=>point.backGlassContacts===0));
+    assert.equal(plan.waitForBackGlass,true);assert.ok(plan.intercept.backGlassContacts>0);
+    player.controller.waitingForGlass=true;ball.launch({x:0,y:end*6,z:3});
+    assert.equal(planner.choose([player],path,ball,end).waitForBackGlass,true);
+    player.controller={kind:'human'};
+    assert.equal(planner.choose([player],path,ball,end).waitForBackGlass,false);
+  }
+});
+
+test('AI takes short balls directly rather than waiting for a back-glass rebound that will never arrive',()=>{
+  const ball=new Ball();ball.place(2,-4,.7);ball.launch({x:0,y:-2,z:0});
+  const player={id:0,team:0,lane:1,x:2.72,y:-4.5,controller:{kind:'ai'}};
+  const path=new PhysicsWorld(new Court()).predict(ball,-1,3.5,0);
+  assert.equal(new InterceptionPlanner().choose([player],path,ball,-1).waitForBackGlass,false);
+});
+
+test('a prepared corner glass return is attempted even when the error roll would reject an ordinary contact',()=>{
+  for(const end of [-1,1])for(const sign of [-1,1])for(const z of [.8,2.2]){
+    const ai=new AIController(1972),ball=new Ball();
+    const player={id:1,team:0,lane:-end*sign,x:sign*3.73,y:end*9.16,speed:0,velocity:{x:0,y:0}};
+    ball.place(sign*4.45,end*9,z);ball.launch({x:-sign*3,y:-end*4,z:1});ball.advance(ball.position,ball.velocity,.4);
+    const command=ai.sample({player,ball,end,phase:'rally',chaser:1,waitForBackGlass:false,
+      rules:{lastTeam:1,service:false,wallRebound:true,glassContacts:2},intercept:{x:sign*4.45,y:end*9,z}},1/120);
+    assert.ok(command.shot,JSON.stringify({end,sign,z,command}));
+    assert.equal(command.shot.type,z<1.85?'defense':'attack');
+  }
+});
+
+test('AI lets a fast ball pass, avoids a body touch, and returns it after the actual back-glass rebound',()=>{
+  for(const end of [-1,1])for(const lane of [-1,1]){
+    const score=new Scoreboard();if(end===1)for(let i=0;i<4;i++)score.award(0);
+    const court=new Court(),rules=new RallyRules(court,score),ball=new Ball(),x=-end*lane*2;
+    const player=new Player({id:0,team:0,lane,name:'Test',sprite:'pip',controller:new AIController(71)});
+    player.place(x+Math.sign(x)*.72,end*7);
+    rules.beginServe({id:2,team:1},-x,0);rules.floor(x,end*5);
+    rules.hit(player,{y:end*5});rules.hit({id:2,team:1},{y:-end*5});rules.floor(x,end*4);
+    ball.place(x,end*5,.8);ball.launch({x:0,y:end*9,z:3});
+    let backGlass=false,returned=false,waited=false;
+    const physics=new PhysicsWorld(court,(type,point)=>{if(type==='glass'&&point.axis==='y')backGlass=true;});
+    const planner=new InterceptionPlanner(),selector=new ShotSelector();
+    for(let step=0;step<360&&!returned&&!rules.result;step++){
+      const plan=planner.choose([player],physics.predict(ball,end,3.5,rules.bounces),ball,end);
+      player.update({player,end,ball,rules,phase:'rally',...plan},1/120,'balanced');
+      waited ||= player.controller.waitingForGlass;
+      if(player.pending&&ball.age>.18){
+        assert.ok(backGlass,'AI must let the inbound ball reach the back glass first.');
+        const shot=selector.choose(player,ball,rules,player.pending,end);
+        player.consumeShot();assert.equal(rules.hit(player,ball),null);ball.launch(shot.velocity,shot.spin);returned=true;
+      }
+      physics.step(ball,rules,1/120);
+      assert.ok(Math.hypot(player.x-ball.x,player.y-ball.y)>.19||ball.z>1.5||ball.z<.3,'AI should stand beside the incoming ball.');
+    }
+    assert.ok(waited&&backGlass&&returned,JSON.stringify({end,lane,waited,backGlass,returned,ball:ball.snapshot(),player:player.snapshot(),result:rules.result}));
+    for(let step=0;step<350&&ball.y*end>=0&&!rules.result;step++)physics.step(ball,rules,1/120);
+    assert.ok(ball.y*end<0,JSON.stringify({ball:ball.snapshot(),result:rules.result}));
+  }
+});

@@ -1,0 +1,26 @@
+export default class Settings {
+  #values = { mode: 'arcade', assistance: 'balanced', playerSide: 'right', stopToAim: true, keepNear: false, sound: true, camera: 'follow', volume: 0.65 };
+  #listeners = new Set();
+  #storage;
+  constructor(storage = globalThis.localStorage) {
+    this.#storage = storage;
+    try {
+      const saved = JSON.parse(storage?.getItem('deep-court.settings.v1') || '{}');
+      for (const [key, value] of Object.entries(saved)) if (this.#valid(key, value)) this.#values[key] = value;
+    } catch { /* Storage is optional (private browsing and local file previews). */ }
+  }
+  get(key) { return this.#values[key]; }
+  set(key, value) {
+    if (!this.#valid(key, value)) return;
+    this.#values[key] = value;
+    try { this.#storage?.setItem('deep-court.settings.v1', JSON.stringify(this.#values)); } catch { /* Optional. */ }
+    this.#listeners.forEach(listener => listener(key, value));
+  }
+  onChange(listener) { this.#listeners.add(listener); return () => this.#listeners.delete(listener); }
+  #valid(key, value) {
+    return ({ mode: ['arcade', 'match'], assistance: ['precise', 'balanced', 'relaxed'],
+      camera: ['follow', 'fixed'], playerSide: ['left', 'right'] }[key]?.includes(value)) ||
+      (['sound', 'stopToAim', 'keepNear'].includes(key) && typeof value === 'boolean') ||
+      (key === 'volume' && Number.isFinite(value) && value >= 0 && value <= 1);
+  }
+}

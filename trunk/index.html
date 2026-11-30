@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#073c46">
+  <meta name="description" content="Padel below sea level. A doubles game of glass rebounds, clever lobs, and fish with surprisingly good footwork.">
+  <title>Deep Court — Underwater Padel</title>
+  <link rel="icon" type="image/svg+xml" href="resources/icon.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main id="game-shell">
+    <canvas id="court" aria-label="Underwater padel court. You are the orange fish with the lime ring. Move with WASD or arrows. Press Space to stop, then aim toward the net to attack, away to defend, or neither for neutral. Release Space to swing."></canvas>
+    <div id="shot-charge-status" class="visually-hidden" role="progressbar" aria-label="Shot charge" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden></div>
+    <div class="grain" aria-hidden="true"></div>
+
+    <header class="topbar">
+      <a class="brand" href="./" aria-label="Deep Court home">
+        <img src="resources/icon.svg" width="43" height="43" alt="">
+        <span>DEEP<span class="brand-second">COURT<span class="brand-period">.</span></span></span>
+      </a>
+    </header>
+
+    <aside class="game-info" id="game-info" aria-label="Match information">
+      <div class="score-wrap" id="score-wrap" aria-label="Score">
+        <div class="score-caption"><span id="score-mode">ARCADE</span><span id="score-format">FIRST TO 11 · WIN BY 2</span></div>
+        <div class="score-head"><span>DOUBLES</span><span class="match-column">SET</span><span class="match-column">GAME</span><span>PTS</span></div>
+        <div class="score-row team-reef"><span class="team-name"><i id="serve-0" class="serve-dot"></i><span class="team-label">Reef Club</span><span class="team-short" aria-hidden="true">REEF</span> <small id="roster-0">YOU + PARTNER</small></span><b class="match-column" id="sets-0">0</b><b class="match-column" id="games-0">0</b><strong id="points-0">0</strong></div>
+        <div class="score-row team-tide"><span class="team-name"><i id="serve-1" class="serve-dot"></i><span class="team-label">Tidebreakers</span><span class="team-short" aria-hidden="true">TIDE</span> <small id="roster-1">OPPONENTS</small></span><b class="match-column" id="sets-1">0</b><b class="match-column" id="games-1">0</b><strong id="points-1">0</strong></div>
+      </div>
+      <div class="point-toast" id="point-toast" role="status" aria-live="polite" hidden><small id="point-kicker">THE CALL</small><h2 id="point-title"></h2><p id="point-detail"></p></div>
+      <div class="shot-feedback" id="shot-feedback" hidden><span id="shot-family">ATTACK</span><strong id="shot-name">Forehand</strong><small id="shot-quality">Clean contact</small></div>
+      <div class="play-hint" id="play-hint" hidden><span id="hint-main"></span><small id="hint-detail"></small></div>
+      <div class="control-dock" id="control-dock" hidden>
+        <div class="movement-control"><span class="key-cluster"><kbd>W</kbd><span><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span></span><span><b>Find the ball</b><small>or use the arrow keys</small></span></div>
+        <div class="control-divider"></div>
+        <div class="hit-control"><kbd class="key-wide">SPACE</kbd><span><b>Hit · release</b><small id="direction-help">↑/W attack · ↓/S defend<br>Neither: neutral · hold for power</small></span></div>
+      </div>
+    </aside>
+
+    <aside class="game-tools" id="game-tools" aria-label="Game tools">
+      <nav class="top-actions" aria-label="Game controls">
+        <button class="icon-button" id="sound-button" aria-label="Mute sound" title="Toggle sound" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="m11 5-5 4H3v6h3l5 4V5Z"/><path class="sound-waves" d="M15 8c3 2 3 6 0 8m3-11c5 4 5 10 0 14"/><path class="sound-off" d="m15 9 6 6m0-6-6 6"/></svg></button>
+        <button class="icon-button" id="fullscreen-button" aria-label="Enter fullscreen" title="Full screen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></svg></button>
+        <button class="menu-button" id="menu-button" aria-haspopup="dialog"><span>MENU</span><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 6h14M3 13h14"/></svg></button>
+      </nav>
+      <div class="footer-right"><span id="rally-count">1 HUMAN · 3 AI</span><button id="guide-button" class="help-button" aria-label="How to play">?</button></div>
+    </aside>
+
+    <div class="welcome-area">
+    <section id="welcome" class="welcome" aria-labelledby="welcome-title">
+      <div class="eyebrow"><span class="tiny-wave">≈</span> THE UNDERWATER PADEL CLUB</div>
+      <h1 id="welcome-title">Padel.<br>Below<br><em>sea level.</em></h1>
+      <p class="intro">Real padel. Unlikely players.<br>Find your feet, read the glass,<br>and make a little splash.</p>
+      <fieldset class="mode-picker"><legend>CHOOSE YOUR GAME</legend>
+        <label><input type="radio" name="mode" value="arcade" checked><span><b>Arcade</b><small>First to 11 points</small></span></label>
+        <label><input type="radio" name="mode" value="match"><span><b>Match</b><small>Best of three sets</small></span></label>
+      </fieldset>
+      <div class="assistance-row"><label for="welcome-assistance">A little help?</label><select id="welcome-assistance" aria-label="Shot assistance"><option value="relaxed">Relaxed assistance</option><option value="balanced" selected>Balanced assistance</option><option value="precise">Precise · no aim assist</option></select></div>
+      <div class="assistance-row side-choice"><label for="welcome-side">Your side</label><select id="welcome-side" aria-label="Your playing side"><option value="right">Right · facing the net</option><option value="left">Left · facing the net</option></select></div>
+      <button id="play-button" class="primary-button">Enter the court <span class="play-symbol" aria-hidden="true">▶</span></button>
+      <button id="welcome-guide" class="text-button">First time? Learn the strokes <span aria-hidden="true">?</span></button>
+    </section>
+    </div>
+
+    <aside class="court-label" id="court-label" aria-hidden="true"><span class="court-label-line"></span><div>THE LAGOON<small>18 METRES BELOW ORDINARY</small></div></aside>
+
+    <footer class="bottom-bar">
+      <div class="landing-note" id="landing-note"><span class="tiny-wave">≈</span> A GAME WITH A LITTLE MORE DEPTH.</div>
+    </footer>
+
+    <div class="touch-controls" id="touch-controls" hidden><div id="touch-stick" class="touch-stick" aria-label="Drag to move"><span></span></div><div class="touch-hits"><button id="touch-defense" aria-label="Hold and release to defend">DEFEND</button><button id="touch-attack" aria-label="Hold and release to attack">ATTACK</button></div></div>
+    <section class="finish-panel" id="finish-panel" hidden aria-label="Game result"><span class="eyebrow">THE FINAL WHISTLE, BUT BUBBLIER</span><h2 id="finish-title">The reef is yours.</h2><p id="finish-detail"></p><div class="finish-stats"><span><b id="finish-rallies">0</b>POINTS PLAYED</span><span><b id="finish-rally">0</b>LONGEST RALLY</span><span><b id="finish-hits">0</b>RACKET CONTACTS</span></div><button id="again-button" class="primary-button">Back in the water <span class="play-symbol">▶</span></button></section>
+    <div id="system-message" class="system-message" role="status" hidden></div>
+
+    <dialog id="menu-dialog" class="panel-dialog" aria-labelledby="menu-title">
+      <div class="dialog-heading"><span class="eyebrow">TAKE A BREATHER</span><button class="close-button" data-close="menu" aria-label="Close menu">×</button></div>
+      <h2 id="menu-title">At your own tide.</h2>
+      <p class="dialog-intro">Your game is paused. The fish can wait.</p>
+      <label class="setting-label" for="menu-assistance">SHOT ASSISTANCE</label><select id="menu-assistance"><option value="relaxed">Relaxed</option><option value="balanced">Balanced</option><option value="precise">Precise</option></select>
+      <p id="assistance-description" class="setting-description"></p>
+      <label class="setting-label" for="shot-controls">SPACE CONTROLS</label><select id="shot-controls"><option value="stop">Stop and aim</option><option value="move">Move while charging</option></select>
+      <p class="setting-description" id="shot-controls-description">Space stops your fish. Then use directions to choose the hit and release Space to swing.</p>
+      <label class="setting-label" for="camera-setting">CAMERA</label><select id="camera-setting"><option value="follow">Gently follow play</option><option value="fixed">Fixed whole-court view</option></select>
+      <label class="setting-label" for="court-view">COURT VIEW</label><select id="court-view"><option value="ends">Follow changes of ends</option><option value="near">Keep my team near</option></select>
+      <p class="setting-description">Keep your team on the close side of the screen, with movement and aiming following the view.</p>
+      <div class="volume-setting"><label for="volume-setting">UNDERWATER SOUND</label><input id="volume-setting" type="range" min="0" max="100" value="65" aria-label="Sound volume"></div>
+      <label class="setting-label" for="menu-mode">NEXT GAME</label><select id="menu-mode"><option value="arcade">Arcade · race to 11, win by two</option><option value="match">Match · best of three sets</option></select>
+      <label class="setting-label" for="menu-side">YOUR SIDE · NEXT GAME</label><select id="menu-side"><option value="right">Right · facing the net</option><option value="left">Left · facing the net</option></select>
+      <button id="resume-button" class="primary-button">Back to the court <span class="play-symbol">▶</span></button>
+      <div class="menu-secondary"><button id="restart-button" class="text-button">Start new game</button><button id="menu-guide" class="text-button">Rules & strokes <span>?</span></button></div>
+      <p class="menu-footnote">Controls, assistance, sound, camera, and court view apply immediately. Your playing side applies next game.</p>
+    </dialog>
+
+    <dialog id="guide-dialog" class="guide-dialog" aria-labelledby="guide-title">
+      <div class="dialog-heading"><span class="eyebrow">A LITTLE COURT KNOWLEDGE</span><button class="close-button" data-close="guide" aria-label="Close guide">×</button></div>
+      <h2 id="guide-title">Good fins. Better timing.</h2>
+      <p class="dialog-intro">You are <b id="guide-player-name">the orange fish</b>, with the lime ring. <b id="guide-partner-name">The gold fish</b> is your partner. Stand beside the ball so it meets your racket, then release a hit button. Assistance never moves you to the ball. Fin and tail-edge passes are forgiving, but a direct body hit still loses the point.</p>
+      <div class="guide-controls"><p><kbd>W A S D</kbd> / <kbd>↑ ← ↓ →</kbd><b>Move & aim</b><span id="guide-movement">Move into position first. Space stops you; directions then aim the shot. Toward and away are relative to the net, even after changing ends.</span></p><p><kbd>SPACE</kbd><b>One button, three intentions</b><span id="guide-space">Press to stop and prepare your shot. Hold toward the net for attack, away for defense, or neither for neutral, including directions already held. Left/right aims across the court. Release Space to swing.</span></p></div>
+      <p id="guide-shot-preparation">Up/W selects attack and Down/S selects defense from the starting end, including diagonals and keys already held when Space is pressed. These directions reverse after changing ends. Sideways alone or no direction selects neutral. Hold Space for power; watch the arrow and colored charge ring. A high ball with a forward aim and a hold over 0.42 seconds becomes a smash. Movement resumes after contact or a missed swing.</p>
+      <h3>A full racket bag.</h3>
+      <p>Before serving, use left/right (A/D or the arrow keys) to aim between the middle (T) and the glass. Your fish steps along the service box to show the placement. Aim toward the net for a flatter, faster serve, or away for a higher, slower arc; this reverses after changing ends. With no forward/back direction you get the standard arc. Tap Space for a soft, short serve; hold longer for more pace and depth. Release to lock your stance, power, and flight shape. Too much power can send the serve long or into glass before the bounce; the charge ring and trajectory turn coral to warn you. Assistance gives a more generous power window. Choose your playing side before a game; the AI keeps its assigned left/right lane. The server alternates service boxes, then recovers to that playing side.</p>
+      <div class="stroke-table">
+        <div><b>Forehand / backhand</b><span>Hit a bounced ball at waist height. Neutral gives control; forward + Space attacks. Your position picks the side.</span></div>
+        <div><b>Volley / half-volley</b><span>Hit before a bounce, or immediately after a low bounce. Neutral gives controlled pace.</span></div>
+        <div><b>Bandeja</b><span>Release Space with no forward/back input under a high ball for a controlled, sliced overhead, even after a long hold.</span></div>
+        <div><b>Víbora</b><span>Tap forward + sideways + Space under a high ball for a faster, side-sliced overhead.</span></div>
+        <div><b>Smash</b><span>Hold Space over 0.42 seconds, aim toward the net, and release Space with the ball above your head and within reach.</span></div>
+        <div><b>Por tres / por cuatro</b><span>Right beside the net, meet a very high ball cleanly with near-full power. Straight attack can bounce over the back wall for por cuatro; diagonal attack can bounce over the side fence for por tres. The ball must bounce legally and actually clear the enclosure to win.</span></div>
+        <div><b>Bajada</b><span>Attack a high ball after a glass rebound for an aggressive wall descent.</span></div>
+        <div><b>Rulo</b><span>Use forward + sideways + Space with a medium hold (0.24–0.42 s) on a high ball for a rolling topspin overhead.</span></div>
+        <div><b>Gancho</b><span>Tap defense under a high ball while aiming sideways for a controlled hook overhead.</span></div>
+        <div><b>Lob</b><span>Hold Space with backward aim over 0.3 seconds to lift the ball deep over the opponents.</span></div>
+        <div><b>Chiquita</b><span>Tap defense from the middle of the court for a soft ball to their feet.</span></div>
+        <div><b>Dejada / dormilona</b><span>Tap defense close to the net for a drop shot. After a glass rebound, it becomes a dormilona.</span></div>
+        <div><b>Contrapared</b><span>Within 1.5 metres of your back glass, aim backward and hold Space for at least 0.65 seconds. Release to drive into your own glass and send the rebound over the net. A shorter hold still allows a lob.</span></div>
+      </div>
+      <h3>The glass is part of the game.</h3>
+      <p>The ball must land on the opponents’ floor before their glass or fence. After that, back-glass and side-glass rebounds can follow each other in either order; only a second floor bounce ends the point. You may also return through your own glass, but never your own fence. A body touch or consecutive team contact loses the point. This arena does not allow play outside the enclosure.</p>
+      <p>Every serve is bounced, struck underhand from behind the service line, and sent diagonally into the service box. A soft serve aimed fully wide can bounce into the fence; too much power can send the bounce beyond the service line. Both are faults, and two faults lose the point. The designated receiver must let it bounce. A serve touching the fence is a fault; a valid net serve is replayed. The server alternates boxes each point.</p>
+      <div class="guide-formats"><p><b>Arcade</b>First to 11, win by two. Serve changes every two points; every point after 10–10. Ends change every six points. Rally rules stay the same.</p><p><b>Match</b>15–30–40, deuce and advantage. Sets to six games, win by two; tie-break to seven at 6–6. Best of three sets. Four-player service rotation and changes of ends are automatic.</p></div>
+      <p class="source-note">Court and match rules based on the <a href="https://www.padelfip.com/wp-content/uploads/2025/12/FIP_Rules-of-Padel.pdf" target="_blank" rel="noreferrer">FIP Rules of Padel (2026)</a>. Ball drag and buoyancy are adapted for the underwater setting.</p>
+      <button id="guide-done" class="primary-button">Got it. Let’s play. <span class="play-symbol">▶</span></button>
+    </dialog>
+    <noscript><div class="noscript">Deep Court needs JavaScript enabled to play.</div></noscript>
+  </main>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

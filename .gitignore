@@ -1,0 +1,7 @@
+.DS_Store
+node_modules/
+trunk/dist/
+*.log
+.env
+.env.*
+!.env.example

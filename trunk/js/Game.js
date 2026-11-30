@@ -1,0 +1,319 @@
+import Court from './Court.js';
+import Ball from './Ball.js';
+import Scoreboard from './Scoreboard.js';
+import RallyRules from './RallyRules.js';
+import PhysicsWorld from './PhysicsWorld.js';
+import Player from './Player.js';
+import PlayerController from './PlayerController.js';
+import InputManager from './InputManager.js';
+import KeyboardController from './KeyboardController.js';
+import AIController from './AIController.js';
+import ShotSelector from './ShotSelector.js';
+import Camera from './Camera.js';
+import Renderer from './Renderer.js';
+import ParticleSystem from './ParticleSystem.js';
+import AudioManager from './AudioManager.js';
+import MathUtils from './MathUtils.js';
+import ServePlanner from './ServePlanner.js';
+import BodyCollider from './BodyCollider.js';
+import FishNames from './FishNames.js';
+import InterceptionPlanner from './InterceptionPlanner.js';
+import CourtView from './CourtView.js';
+
+export default class Game {
+  static STEP = 1 / 120;
+  #settings; #court; #ball; #score; #rules; #physics; #shots; #camera; #renderer; #particles; #audio; #input;
+  #players = [];
+  #phase = 'ready'; #paused = false; #time = 0;
+  #listeners = new Map();
+  #accumulator = 0; #lastFrame = 0; #raf;
+  #serveAge = 0; #serveToss = -1; #serveAttempt = 1;
+  #servePlanner = new ServePlanner();
+  #bodyCollider = new BodyCollider();
+  #pointTimer = 0; #next = 'point';
+  #planAge = 0; #plans = new Map(); #landing = null;
+  #interceptions = new InterceptionPlanner();
+  #lastShot = null; #message = null;
+  #stats = { rallies: 0, hits: 0, bestRally: 0, rally: 0 };
+  #uiAge = 0;
+  #playerLocatorStartedAt = 0;
+  #view = new CourtView();
+  constructor(canvas, settings) {
+    this.#settings = settings; this.#court = new Court(); this.#ball = new Ball();
+    this.#score = new Scoreboard(settings.get('mode')); this.#rules = new RallyRules(this.#court, this.#score);
+    this.#particles = new ParticleSystem(); this.#camera = new Camera(this.#view);
+    this.#renderer = new Renderer(canvas, this.#camera, this.#particles);
+    this.#audio = new AudioManager(settings);
+    this.#input = new InputManager(() => this.togglePause(), () => this.pause(), () => this.#phase === 'rally', this.#view);
+    this.#input.stopToAim = settings.get('stopToAim');
+    this.#shots = new ShotSelector();
+    this.#physics = new PhysicsWorld(this.#court, (type, position) => this.#effect(type, position));
+    const fish = [ ['pip',0,1], ['coral',0,-1], ['finn',1,1], ['pearl',1,-1] ];
+    const names = FishNames.draw(fish.length);
+    this.#players = fish.map(([sprite,team,lane],id) => new Player({ id, name: names[id], sprite, team, lane,
+      controller: id === 0 ? new KeyboardController(this.#input) : new AIController(127 + id * 91) }));
+    this.#input.onReset(() => {
+      for (const player of this.#players) if (player.controller instanceof KeyboardController) player.cancelShot();
+    });
+    this.#applyPlayingSides();
+    settings.onChange(key => {
+      if (key === 'keepNear') { this.#syncView(); this.#emit('tick'); }
+      if (key === 'stopToAim') {
+        this.#input.stopToAim = settings.get('stopToAim');
+      }
+      if (key === 'playerSide' && this.#phase === 'ready') {
+        this.#applyPlayingSides(); this.#positionPlayers(); this.#emit('tick');
+      }
+    });
+    this.#positionPlayers();
+    this.#ball.place(1.1, -3.8, 1.25);
+    this.#renderer.render(this, Game.STEP);
+    this.#raf = requestAnimationFrame(time => this.#frame(time));
+  }
+  get settings() { return this.#settings; } get ball() { return this.#ball; } get players() { return [...this.#players]; }
+  get score() { return this.#score; } get rules() { return this.#rules; } get phase() { return this.#phase; }
+  get paused() { return this.#paused; } get time() { return this.#time; } get input() { return this.#input; }
+  get playerLocatorAge() { return this.#time - this.#playerLocatorStartedAt; }
+  get viewSign() { return this.#view.sign; }
+  get lastShot() { return this.#lastShot ? { ...this.#lastShot } : null; } get message() { return this.#message ? { ...this.#message } : null; }
+  get landing() { return this.#landing ? { ...this.#landing } : null; } get stats() { return { ...this.#stats }; }
+  get serveAttempt() { return this.#serveAttempt; } get serveToss() { return this.#serveToss; }
+  get servePreview() {
+    return this.#phase === 'serve' ? { server: this.#score.server, ...this.#servePlanner.preview(this.#ball.position) } : null;
+  }
+  get audioAssets() { return this.#audio.loaded; }
+  get artworkAssets() { return this.#renderer.loadedImages; }
+  get audioDiagnostics() { return this.#audio.diagnostics; }
+  whenAudioReady() { return this.#audio.ready(); }
+  on(event, listener) {
+    if (!this.#listeners.has(event)) this.#listeners.set(event, new Set());
+    this.#listeners.get(event).add(listener);
+    return () => this.#listeners.get(event)?.delete(listener);
+  }
+  #emit(event, data) { this.#listeners.get(event)?.forEach(listener => listener(data)); }
+  start(mode = this.#settings.get('mode')) {
+    this.#score = new Scoreboard(mode); this.#rules = new RallyRules(this.#court, this.#score);
+    this.#phase = 'serve'; this.#paused = false; this.#time = 0;
+    this.#playerLocatorStartedAt = 0;
+    this.#stats = { rallies: 0, hits: 0, bestRally: 0, rally: 0 }; this.#lastShot = null;
+    this.#serveAttempt = 1; this.#message = null;
+    this.#assignFishNames();
+    this.#applyPlayingSides();
+    this.#setupPoint(); this.#input.enabled = true;
+    void this.#audio.start(); this.#emit('start'); this.#emit('tick');
+  }
+  pause() {
+    if (this.#phase === 'ready' || this.#paused) return;
+    this.#paused = true; this.#input.enabled = false; this.#audio.pause();
+    for (const player of this.#players) { player.cancelShot(); player.controller.reset(); }
+    this.#emit('pause', true);
+  }
+  resume() {
+    if (!this.#paused) return;
+    this.#paused = false; this.#input.enabled = true; this.#audio.resume(); this.#lastFrame = 0; this.#emit('pause', false);
+  }
+  togglePause() { if (this.#paused) this.resume(); else this.pause(); }
+  setController(playerId, controller) {
+    if (!(controller instanceof PlayerController)) throw new TypeError('Use a PlayerController subclass.');
+    const player = this.#players.find(p => p.id === playerId);
+    if (!player) throw new RangeError('Player slot must be 0–3.');
+    player.setController(controller); this.#emit('tick');
+  }
+  #positionPlayers() {
+    this.#syncView();
+    const player = this.#players[0];
+    if (Math.sign(player.y) !== this.#score.end(player.team)) this.#playerLocatorStartedAt = this.#time;
+    for (const player of this.#players) {
+      const end = this.#score.end(player.team);
+      player.place(-end * player.lane * 2.45, end * (Court.SERVICE_LINE + 1));
+    }
+  }
+  #assignFishNames() {
+    const names = FishNames.draw(this.#players.length);
+    this.#players.forEach((player, index) => player.setName(names[index]));
+  }
+  #syncView() {
+    const player = this.#players[0];
+    // Keep the completed point's view until the players actually change ends.
+    const end = ['point', 'finished'].includes(this.#phase) ? Math.sign(player.y) : this.#score.end(player.team);
+    if (!this.#view.update(this.#settings.get('keepNear'), end)) return;
+    this.#input.reset();
+    for (const local of this.#players) if (local.controller.kind === 'gamepad') {
+      local.cancelShot(); local.controller.reset();
+    }
+  }
+  #applyPlayingSides() {
+    const humanLane = this.#settings.get('playerSide') === 'left' ? -1 : 1;
+    this.#players[0].setLane(humanLane); this.#players[1].setLane(-humanLane);
+  }
+  #setupPoint() {
+    this.#phase = 'serve'; this.#serveAge = 0; this.#serveToss = -1;
+    this.#positionPlayers(); this.#plans.clear(); this.#landing = null; this.#planAge = 0;
+    const server = this.#players[this.#score.server], end = this.#score.end(server.team);
+    const x = -end * (this.#score.serveRight ? 1 : -1) * 2.65;
+    server.place(x, end * 8.4);
+    const partner = this.#players.find(p => p.team === server.team && p.id !== server.id);
+    partner.place(Court.laneCenter(partner.lane, end), end * 3.4);
+    const receiver = this.#players.find(p => p.team !== server.team && p.lane === (this.#score.serveRight ? 1 : -1));
+    this.#rules.beginServe(server, x, receiver.id);
+    this.#servePlanner.reset(x, end, server.controller.kind === 'ai' ? 'balanced' : this.#settings.get('assistance'));
+    this.#ball.place(x - Math.sign(x) * .3, end * 8.05, .85);
+    this.#message = this.#serveAttempt === 2 ? { title: 'Second serve', detail: 'One more chance. Keep it diagonal.', kind: 'neutral' } : null;
+    this.#stats.rally = 0;
+    this.#emit('tick');
+  }
+  #frame(milliseconds) {
+    const dt = this.#lastFrame ? Math.min((milliseconds - this.#lastFrame) / 1000, .065) : Game.STEP;
+    this.#lastFrame = milliseconds;
+    if (!this.#paused && this.#phase !== 'ready') {
+      this.#accumulator += dt;
+      while (this.#accumulator >= Game.STEP) { this.#step(Game.STEP); this.#accumulator -= Game.STEP; }
+    } else this.#accumulator = 0;
+    this.#renderer.render(this, this.#paused ? 0 : dt);
+    this.#uiAge += dt;
+    if (this.#uiAge >= .08) { this.#uiAge = 0; this.#emit('tick'); }
+    this.#raf = requestAnimationFrame(time => this.#frame(time));
+  }
+  #step(dt) {
+    this.#syncView();
+    this.#time += dt;
+    if (this.#phase === 'finished') return;
+    if (this.#phase === 'point') {
+      this.#pointTimer -= dt;
+      if (this.#pointTimer <= 0) { if (this.#next === 'point') this.#serveAttempt = 1; this.#setupPoint(); }
+      return;
+    }
+    this.#serveAge += dt;
+    if (this.#phase === 'rally') {
+      this.#planAge -= dt;
+      if (this.#planAge <= 0) { this.#makePlans(); this.#planAge = .10; }
+    }
+    for (const player of this.#players) {
+      const plan = this.#plans.get(player.team);
+      player.update({ player, ball: this.#ball, rules: this.#rules, end: this.#score.end(player.team),
+        phase: this.#phase, server: this.#score.server, serveAge: this.#serveAge, serveAttempt: this.#serveAttempt, viewSign: this.#view.sign,
+        servePlacement: this.#servePlanner.placement,
+        chaser: plan?.chaser, intercept: plan?.intercept, waitForBackGlass: plan?.waitForBackGlass }, dt, player.controller.kind === 'ai' ? 'balanced' : this.#settings.get('assistance'));
+    }
+    if (this.#phase === 'serve') { this.#serve(dt); return; }
+    for (const player of this.#players) this.#tryHit(player);
+    if (this.#phase !== 'rally') return;
+    this.#physics.step(this.#ball, this.#rules, dt);
+    if (this.#rules.result) { this.#resolve(this.#rules.result); return; }
+    // A moving ball may enter racket range during this physics step. Give a
+    // buffered swing its contact before checking the fish at the new position.
+    for (const player of this.#players) this.#tryHit(player);
+    if (this.#phase !== 'rally') return;
+    // A body touch is not a legal return. Racket contacts were resolved first.
+    if (this.#ball.age > .22) {
+      const touched = this.#players.find(player => this.#bodyCollider.touches(player, this.#ball));
+      if (touched) this.#resolve(this.#rules.body(touched));
+    }
+  }
+  #serve(dt) {
+    const server = this.#players[this.#score.server];
+    if (this.#serveToss < 0) {
+      const pending = server.pending, aim = pending?.aim ?? server.aim;
+      this.#servePlanner.update(aim.x, dt);
+      this.#servePlanner.setLoft(aim.y);
+      this.#servePlanner.setPower(pending?.charge ?? server.controller.charge,
+        server.controller.kind === 'ai' ? 'balanced' : this.#settings.get('assistance'));
+      const stance = this.#servePlanner.stance;
+      server.adjustServePosition(stance.x, stance.y, dt);
+      this.#ball.place(server.x - Math.sign(server.x) * .3, this.#score.end(server.team) * 8.05, .85);
+      if (server.pending) {
+        server.consumeShot(); server.adjustServePosition(server.x, server.y, dt);
+        this.#serveToss = 0; this.#message = null;
+      }
+    }
+    if (this.#serveToss < 0) return;
+    this.#serveToss += dt;
+    const position = this.#ball.position;
+    const t = this.#serveToss;
+    const z = t <= .45 ? .85 - .817 * (t / .45) ** 2 : .033 + 3.9 * (t - .45) - 3.9 * (t - .45) ** 2;
+    this.#ball.place(position.x, position.y, Math.max(.034, z));
+    if (t >= .65) {
+      this.#rules.beginServe(server, server.x, this.#rules.receiver);
+      this.#ball.launch(this.#servePlanner.velocity(this.#ball.position), -.5);
+      this.#phase = 'rally'; this.#effect('racket', this.#ball.position);
+      this.#stats.hits++; this.#stats.rally = 1; this.#stats.bestRally = Math.max(this.#stats.bestRally, 1);
+      this.#lastShot = { name: 'Underhand serve', player: server.name, playerId: server.id, family: 'defense', quality: 1, time: this.#time };
+      this.#emit('hit', this.#lastShot); this.#makePlans();
+    }
+  }
+  #makePlans() {
+    this.#landing = null;
+    for (const team of [0, 1]) {
+      const end = this.#score.end(team);
+      const path = this.#physics.predict(this.#ball, end, 3.5, this.#rules.bounces);
+      if (team === 1 - this.#rules.lastTeam) {
+        const ground = path.find(sample => sample.bounces > this.#rules.bounces) || path.find(sample => sample.z < .16);
+        if (ground) this.#landing = ground;
+      }
+      const eligible = this.#players.filter(player => player.team === team && (!this.#rules.service || player.id === this.#rules.receiver));
+      const playable = this.#rules.service ? path.filter(point => point.bounces >= 1) : path;
+      this.#plans.set(team, this.#interceptions.choose(eligible, playable, this.#ball, end));
+    }
+  }
+  #tryHit(player) {
+    const pending = player.pending;
+    if (!pending || !this.#ball.active || this.#ball.age < .18) return;
+    const config = ShotSelector.ASSISTANCE[player.controller.kind === 'ai' ? 'balanced' : this.#settings.get('assistance')];
+    const distance = MathUtils.distance(player, this.#ball);
+    if (distance > config.reach || this.#ball.z < .12 || this.#ball.z > ShotSelector.MAX_CONTACT_HEIGHT) return;
+    const end = this.#score.end(player.team);
+    if (this.#ball.y * end < -.65) return;
+    // Take the context before hit() resets wall and bounce history.
+    const afterGlass = this.#rules.wallRebound;
+    const shot = this.#shots.choose(player, this.#ball, this.#rules, pending, end,
+      player.controller.kind === 'ai' ? 'balanced' : this.#settings.get('assistance'));
+    player.consumeShot();
+    const result = this.#rules.hit(player, this.#ball, shot.name);
+    if (result) { this.#resolve(result); return; }
+    this.#ball.launch(shot.velocity, shot.spin);
+    this.#stats.hits++; this.#stats.rally++; this.#stats.bestRally = Math.max(this.#stats.bestRally, this.#stats.rally);
+    this.#lastShot = { name: shot.name, player: player.name, playerId: player.id, family: shot.family, quality: shot.quality, afterGlass, time: this.#time };
+    this.#effect('racket', this.#ball.position); this.#planAge = 0;
+    this.#emit('hit', this.#lastShot);
+  }
+  #effect(type, position) {
+    if (['bounce','glass','fence','net'].includes(type)) this.#planAge = 0;
+    const sound = ['racket','bounce','glass','fence'].includes(type) ? type : 'bubble';
+    this.#audio.play(sound, position.x * this.#view.sign, type === 'racket' ? .8 : .6);
+    this.#renderer.impact(type, position);
+    this.#particles.emit(['bounce','glass','fence'].includes(type) ? type : 'bubble', position, type === 'racket' ? 9 : type === 'bounce' ? 7 : 4);
+  }
+  #resolve(result) {
+    if (!result || this.#phase !== 'rally') return;
+    this.#ball.stop(); this.#landing = null;
+    if (result.type === 'let') {
+      this.#message = { title: 'Let. Play it again.', detail: result.reason, kind: 'neutral' };
+      this.#next = 'serve';
+    } else if (result.type === 'fault' && this.#serveAttempt === 1) {
+      this.#serveAttempt = 2; this.#next = 'serve';
+      this.#message = { title: 'First serve fault', detail: result.reason, kind: 'neutral' };
+    } else {
+      const winner = result.type === 'fault' ? 1 - this.#rules.lastTeam : result.winner;
+      const event = this.#score.award(winner);
+      this.#stats.rallies++;
+      let title = winner === 0 ? 'Reef Club takes the point.' : 'Point, Tidebreakers.';
+      if (event.game) title = winner === 0 ? 'Game, Reef Club.' : 'Game, Tidebreakers.';
+      if (event.set) title = winner === 0 ? 'Set, Reef Club.' : 'Set, Tidebreakers.';
+      if (event.match) title = winner === 0 ? 'The reef is yours.' : 'The tide wins this time.';
+      if (!event.game && !event.set && !event.match && /^Por (tres|cuatro)/.test(result.reason)) title = `${result.reason.split(' · ')[0]}!`;
+      const reason = result.type === 'fault' ? 'Double fault' : result.reason;
+      this.#message = { title, detail: reason + (event.changeEnds ? ' · Changing ends' : '') + (event.tieBreak ? ' · Tie-break' : ''), kind: winner === 0 ? 'win' : 'loss' };
+      this.#next = 'point'; this.#audio.play('point', winner === 0 ? -1 : 1, .75);
+      this.#emit('point', { ...event, reason });
+      if (event.match) { this.#phase = 'finished'; this.#input.enabled = false; this.#emit('finish'); this.#emit('tick'); return; }
+    }
+    this.#phase = 'point'; this.#pointTimer = 2.3; this.#emit('tick');
+  }
+  snapshot() {
+    return { phase: this.#phase, paused: this.#paused, time: this.#time, mode: this.#score.mode,
+      score: { points: this.#score.points, games: this.#score.games, sets: this.#score.sets, server: this.#score.server, tieBreak: this.#score.tieBreak },
+      ball: this.#ball.snapshot(), players: this.#players.map(player => player.snapshot()), stats: this.stats,
+      lastShot: this.lastShot, message: this.message, serve: this.servePreview };
+  }
+  dispose() { cancelAnimationFrame(this.#raf); this.#renderer.dispose(); this.#input.dispose(); this.#audio.dispose(); }
+}

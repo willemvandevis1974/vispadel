@@ -1,0 +1,86 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import Ball from '../js/Ball.js';
+import Court from '../js/Court.js';
+import Scoreboard from '../js/Scoreboard.js';
+import RallyRules from '../js/RallyRules.js';
+import PhysicsWorld from '../js/PhysicsWorld.js';
+import ShotSelector from '../js/ShotSelector.js';
+
+function smash({ end = -1, x = .72, side = 0, depth = .8, height = 2.8,
+  charge = .95, distance = .72, speed = 0, type = 'attack', wall = false, assistance = 'balanced' } = {}) {
+  const court = new Court(), score = new Scoreboard(), ball = new Ball();
+  if (end === 1) for (let i = 0; i < 4; i++) score.award(0);
+  const rules = new RallyRules(court, score), events = [];
+  const player = { id: 0, team: 0, x: x - distance, y: end * depth, speed };
+  ball.place(x, player.y, height);
+  rules.beginServe({ id: 2, team: 1 }, 2.5, 0); rules.floor(-2, end * 5);
+  rules.hit(player, ball);
+  if (wall) { rules.floor(0, -end * 5); rules.wall(0, -end * 10, 'glass'); }
+  const aim = { x: side * Math.SQRT1_2, y: -end * (side ? Math.SQRT1_2 : 1) };
+  const shot = new ShotSelector(23).choose(player, ball, rules, { type, charge, aim }, end, assistance);
+  // The selection itself must not change scoring or bypass the ordinary hit rules.
+  rules.beginServe({ id: 2, team: 1 }, 2.5, 0); rules.floor(-2, end * 5);
+  rules.hit(player, ball, shot.name);
+  ball.launch(shot.velocity, shot.spin);
+  const physics = new PhysicsWorld(court, (type, point) => events.push({ type, ...point }), () => .9);
+  const advance = () => { for (let i = 0; i < 600 && !rules.result; i++) physics.step(ball, rules, 1 / 120); };
+  return { shot, ball, rules, events, physics, advance };
+}
+
+test('exceptional net smashes bounce legally then clear the intended wall at both ends and across the court', () => {
+  for (const end of [-1, 1]) for (const x of [-3.5, .72, 3.5]) for (const side of [-1, 0, 1]) {
+    const flight = smash({ end, x, side });
+    assert.equal(flight.shot.name, 'Smash'); assert.equal(flight.rules.result, null);
+    assert.ok(flight.shot.velocity.z < 0, 'The smash must travel down to the floor first.');
+    flight.advance();
+    const { ball, rules, events } = flight, diagnostic = JSON.stringify({ end, x, side, events, result: rules.result });
+    assert.deepEqual(events.map(event => event.type), ['bounce'], diagnostic);
+    assert.ok(events[0].y * end < 0, diagnostic);
+    assert.equal(rules.result?.winner, 0, diagnostic); assert.equal(ball.active, false);
+    if (side) {
+      assert.match(rules.result.reason, /^Por tres/);
+      assert.ok(ball.x * side >= Court.HALF_WIDTH - Court.BALL_RADIUS && ball.z > 3, diagnostic);
+      assert.ok(Math.abs(ball.y) < 6, 'The exit must clear the 3 m side section.');
+    } else {
+      assert.match(rules.result.reason, /^Por cuatro/);
+      assert.ok(ball.y * -end >= Court.HALF_LENGTH - Court.BALL_RADIUS && ball.z > 4, diagnostic);
+    }
+  }
+});
+
+test('smash finish requires close net position, high contact, near-full power and excellent contact quality', () => {
+  for (const end of [-1, 1]) for (const context of [
+    { depth: 1.2 }, { height: 2.5 }, { charge: .8 }, { distance: 1 }, { speed: 3 },
+    { type: 'neutral' }, { type: 'defense' }, { wall: true }
+  ]) {
+    const flight = smash({ end, ...context }); flight.advance();
+    assert.doesNotMatch(flight.rules.result?.reason ?? '', /^Por (tres|cuatro)/, JSON.stringify(context));
+  }
+});
+
+test('a planned smash finish can still be returned after its bounce before leaving the enclosure', () => {
+  const flight = smash();
+  for (let i = 0; i < 100 && !flight.events.length; i++) flight.physics.step(flight.ball, flight.rules, 1 / 120);
+  assert.equal(flight.events[0]?.type, 'bounce'); assert.equal(flight.rules.result, null);
+  assert.equal(flight.rules.hit({ id: 2, team: 1 }, flight.ball, 'Volley'), null);
+  // The next hitter now owns the rally, and the previous smash's label is gone.
+  assert.equal(flight.rules.lastTeam, 1);
+  assert.equal(flight.rules.out({ axis: 'y', height: 4 }).winner, 0);
+  assert.doesNotMatch(flight.rules.result.reason, /^Por (tres|cuatro)/);
+});
+
+test('leaving the enclosure before a legal bounce remains a loss, even after a smash', () => {
+  for (const exit of [{ axis: 'x', height: 3 }, { axis: 'y', height: 4 }]) {
+    const flight = smash();
+    assert.deepEqual(flight.rules.out(exit), { type: 'point', winner: 1, reason: 'Ball out before a bounce' });
+  }
+});
+
+test('assistance does not turn weak or stretched contacts into enclosure-clearing smashes', () => {
+  for (const assistance of ['precise', 'balanced', 'relaxed']) {
+    const clean = smash({ assistance }); clean.advance(); assert.match(clean.rules.result.reason, /^Por cuatro/);
+    const stretched = smash({ assistance, distance: 1.2 }); stretched.advance();
+    assert.doesNotMatch(stretched.rules.result?.reason ?? '', /^Por (tres|cuatro)/);
+  }
+});

@@ -1,0 +1,76 @@
+"""Generate original, muffled underwater sound assets. Requires libmp3lame.
+
+Usage: python3 tools/generate-audio.py [path/to/libmp3lame] [asset-name]
+The generated MP3s ship with the game; this tool is not a runtime dependency.
+"""
+from pathlib import Path
+import ctypes as C
+import ctypes.util
+import math
+import random
+import sys
+
+candidate = sys.argv[1] if len(sys.argv) > 1 else (ctypes.util.find_library('mp3lame') or '/Applications/GIMP.app/Contents/Resources/lib/libmp3lame.0.dylib')
+lib = C.CDLL(candidate)
+lib.lame_init.restype = C.c_void_p
+for name in ('lame_set_in_samplerate', 'lame_set_num_channels', 'lame_set_brate', 'lame_set_quality'):
+    getattr(lib, name).argtypes = [C.c_void_p, C.c_int]
+lib.lame_init_params.argtypes = [C.c_void_p]
+lib.lame_encode_buffer_interleaved.argtypes = [C.c_void_p, C.POINTER(C.c_short), C.c_int, C.POINTER(C.c_ubyte), C.c_int]
+lib.lame_encode_flush.argtypes = [C.c_void_p, C.POINTER(C.c_ubyte), C.c_int]
+lib.lame_close.argtypes = [C.c_void_p]
+out = Path(__file__).resolve().parent.parent / 'resources'
+rate = 22050
+rng = random.Random(927)
+
+def encode(name, samples):
+    state = lib.lame_init()
+    for prop, value in [('in_samplerate', rate), ('num_channels', 2), ('brate', 96), ('quality', 2)]:
+        getattr(lib, 'lame_set_' + prop)(state, value)
+    lib.lame_init_params(state)
+    pcm = (C.c_short * len(samples))(*(int(max(-1, min(1, x)) * 32767) for x in samples))
+    buffer = (C.c_ubyte * (len(samples) + 20000))()
+    count = lib.lame_encode_buffer_interleaved(state, pcm, len(samples)//2, buffer, len(buffer))
+    data = bytes(buffer[:count])
+    count = lib.lame_encode_flush(state, buffer, len(buffer))
+    data += bytes(buffer[:count]); lib.lame_close(state)
+    (out / (name + '.mp3')).write_bytes(data)
+    print(name, len(data), 'bytes')
+
+def make(name, duration, kind):
+    result = []
+    noise = 0
+    bubbles = [(rng.uniform(0, duration), rng.uniform(180, 650), rng.uniform(.035, .15)) for _ in range(int(duration * 2.8))]
+    for i in range(int(rate * duration)):
+        t = i / rate
+        noise += .08 * (rng.uniform(-1, 1) - noise)
+        if kind == 'ocean':
+            value = noise * .14 + math.sin(t * math.tau * 53) * .008
+            for start, pitch, decay in bubbles:
+                age = (t-start) % duration
+                if age < .6: value += .025 * math.sin(math.tau * (pitch*age + 350*age*age)) * math.exp(-age/decay)
+        else:
+            env = math.exp(-t / (.075 if kind != 'point' else .38))
+            if kind == 'racket': value = (math.sin(math.tau*(145*t+50*t*t))*.52 + noise*.7)*env
+            elif kind == 'bounce': value = (math.sin(math.tau*(110*t-30*t*t))*.42 + noise*.14)*env
+            elif kind == 'glass': value = (math.sin(t*math.tau*380)*.18 + math.sin(t*math.tau*610)*.12 + noise*.20)*math.exp(-t/.15)
+            elif kind == 'fence':
+                # Inharmonic wire/steel modes and delayed rattles, audible through the water filter.
+                value = sum(math.sin(math.tau*freq*t)*gain*math.exp(-t/decay)
+                            for freq, gain, decay in [(310,.25,.25),(487,.19,.32),(793,.15,.19),(1249,.10,.13),(1883,.05,.08)])
+                value += noise*.75*math.exp(-t/.025)
+                for delay in [.045,.09,.145]:
+                    age=t-delay
+                    if age>0: value += (noise*.35+math.sin(math.tau*923*age)*.10)*math.exp(-age/.035)
+            elif kind == 'bubble': value = math.sin(math.tau*(220*t+650*t*t))*.25*math.exp(-t/.12)
+            else:
+                value = sum(math.sin(math.tau*freq*t)*.075 for freq in (261.63,329.63,392.0))*env
+                value += math.sin(math.tau*(420*t+210*t*t))*.08*math.exp(-t/.3)
+            value *= min(1, t/.004)
+        fade = min(1, (duration-t)/.03)
+        result.extend([value*fade, value*fade*(.98+.02*math.sin(t*.8))])
+    encode(name, result)
+
+for name, duration in [('ocean', 16), ('racket', .45), ('bounce', .4), ('glass', .6), ('bubble', .55), ('point', 1.25), ('fence', .85)]:
+    if len(sys.argv) < 3 or sys.argv[2] == name:
+        make(name, duration, name)

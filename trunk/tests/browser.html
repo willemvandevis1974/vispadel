@@ -1,0 +1,232 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Deep Court browser QA</title><style>body{margin:0;background:#073c46}iframe{position:fixed;inset:0;border:0;width:100%;height:100%}pre{position:fixed;bottom:0;left:0;right:0;z-index:999;margin:0;padding:12px;background:#401e23;color:white;font:13px monospace;white-space:pre-wrap;max-height:30vh;overflow:auto}</style></head><body><script type="module">
+import GameLayout from '../js/GameLayout.js';
+import FishNames from '../js/FishNames.js';
+const parameters = new URLSearchParams(location.search);
+const source = await (await fetch('../index.html')).text();
+const frame = document.createElement('iframe');
+if(parameters.has('width'))frame.style.width=`${Math.max(320,Number(parameters.get('width'))||430)}px`;
+if(parameters.has('height'))frame.style.height=`${Math.max(240,Number(parameters.get('height'))||768)}px`;
+frame.srcdoc = source.replace('<head>', `<head><base href="../"><script>
+window.__errors=[];addEventListener('error',e=>window.__errors.push(e.message));addEventListener('unhandledrejection',e=>window.__errors.push(String(e.reason)));
+let clock=100,serial=0;const callbacks=new Map();window.requestAnimationFrame=callback=>{callbacks.set(++serial,callback);return serial;};window.cancelAnimationFrame=id=>callbacks.delete(id);
+window.__advance=seconds=>{for(let i=0;i<Math.ceil(seconds*30);i++){clock+=1000/30;const pending=[...callbacks.values()];callbacks.clear();for(const callback of pending)callback(clock);}};
+<\/script>`);
+const loaded = new Promise(resolve => frame.addEventListener('load',resolve,{once:true}));
+document.body.append(frame); await loaded;
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+await wait(400);
+const w = frame.contentWindow, d = frame.contentDocument, checks = [];
+w.__advance(1);
+const check = (name, condition) => {checks.push({name,pass:Boolean(condition)});};
+const report = {errors:w.__errors,checks};
+try {
+  check('Game boots',Boolean(w.deepCourt?.game));
+  const game = w.deepCourt.game;
+  report.snapshot = game.snapshot();
+  check('Welcome visible',!d.querySelector('#welcome').hidden);
+  const playButton=d.querySelector('#play-button'),playRect=playButton.getBoundingClientRect();
+  const footer=d.querySelector('.bottom-bar').getBoundingClientRect();
+  const hit=d.elementFromPoint(playRect.x+playRect.width/2,playRect.y+playRect.height/2);
+  check('Enter button receives pointer clicks',Boolean(hit&&playButton.contains(hit)));
+  const guideRect=d.querySelector('#welcome-guide').getBoundingClientRect();
+  check('Welcome controls clear the footer',guideRect.bottom+12<=footer.top);
+  report.layout={viewport:[w.innerWidth,w.innerHeight],button:{top:playRect.top,bottom:playRect.bottom},guideBottom:guideRect.bottom,footerTop:footer.top,hit:hit?.id||hit?.className};
+  check('Four fish assets loaded',game.artworkAssets.length===4);
+  const canvas=d.querySelector('canvas'),context=canvas.getContext('2d');
+  const pixels=context.getImageData(0,0,canvas.width,canvas.height).data;
+  let illuminated=0;for(let i=0;i<pixels.length;i+=128)if(pixels[i]+pixels[i+1]+pixels[i+2]>30)illuminated++;
+  check('Canvas painted',illuminated>pixels.length/128*.8);
+  if(parameters.get('scene')==='layout') {
+    report.layouts=[];
+    for(const [width,height] of [[1440,900],[1440,817],[1440,768],[1366,700],[1024,768],[800,700],[430,932],[375,667],[844,390]]) {
+      frame.style.width=`${width}px`;frame.style.height=`${height}px`;await wait(20);
+      const welcome=d.querySelector('#welcome');welcome.scrollTop=0;
+      if(width<900||height<740)d.querySelector('#welcome-guide').scrollIntoView({block:'nearest'});
+      const button=d.querySelector('#play-button'),rect=button.getBoundingClientRect();
+      const guide=d.querySelector('#welcome-guide').getBoundingClientRect(),bottom=d.querySelector('.bottom-bar').getBoundingClientRect();
+      const target=d.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2);
+      check(`Enter button clickable at ${width}x${height}`,Boolean(target&&button.contains(target)));
+      check(`Welcome controls clear footer at ${width}x${height}`,guide.bottom+12<=bottom.top);
+      report.layouts.push({width,height,buttonBottom:rect.bottom,guideBottom:guide.bottom,footerTop:bottom.top,scroll:welcome.scrollTop,hit:target?.id||target?.className});
+    }
+  }
+  if (!['welcome','layout'].includes(parameters.get('scene'))) {
+    if(parameters.get('mode')==='match')w.deepCourt.settings.set('mode','match');
+    const side=d.querySelector('#welcome-side');side.value='left';side.dispatchEvent(new w.Event('change'));
+    check('Playing-side selector updates the pair',game.players[0].lane===-1&&game.players[1].lane===1);
+    hit?.click();w.__advance(.12);
+    if(parameters.get('mode')==='match')check('Match scoreboard and set columns visible',game.score.mode==='match'&&!d.querySelector('#score-wrap').classList.contains('arcade'));
+    check('Human starts at serve',game.phase==='serve');
+    const names=game.players.map(player=>player.name);
+    check('Four distinct names use the requested name pool',new Set(names).size===4&&names.every(name=>FishNames.ALL.includes(name)));
+    check('Guide identifies the selected player and partner names',d.querySelector('#guide-player-name').textContent.includes(names[0])&&d.querySelector('#guide-partner-name').textContent.includes(names[1]));
+    check('Scoreboard shows both current rosters',game.players.every(player=>d.querySelector(`#roster-${player.team}`).textContent.includes(player.name)));
+    check('Keyboard focus on court',d.activeElement===canvas);
+    const stanceBefore=game.players[0].x;
+    w.dispatchEvent(new w.KeyboardEvent('keydown',{code:'ArrowLeft',bubbles:true}));w.__advance(.65);
+    w.dispatchEvent(new w.KeyboardEvent('keyup',{code:'ArrowLeft',bubbles:true}));w.__advance(.1);
+    check('Serve aim moves fish toward a glass stance',game.servePreview.placement>.9&&game.players[0].x>stanceBefore+.7);
+    const wideTarget=game.servePreview.target.x;
+    w.dispatchEvent(new w.KeyboardEvent('keydown',{code:'ArrowRight',bubbles:true}));w.__advance(1.3);
+    w.dispatchEvent(new w.KeyboardEvent('keyup',{code:'ArrowRight',bubbles:true}));w.__advance(.1);
+    check('Serve aim can return to middle and persists on release',Math.abs(game.servePreview.target.x)<.7&&Math.abs(wideTarget-game.servePreview.target.x)>1.5);
+    check('Uncharged serve preview is short',Math.abs(game.servePreview.landing.y)<2);
+    const ordinaryLift=game.servePreview.velocity.z;
+    w.dispatchEvent(new w.KeyboardEvent('keydown',{code:'ArrowDown',bubbles:true}));w.__advance(.1);
+    check('Backward serve aim produces a higher arc',game.servePreview.trajectoryLabel==='High'&&game.servePreview.velocity.z>ordinaryLift);
+    w.dispatchEvent(new w.KeyboardEvent('keyup',{code:'ArrowDown',bubbles:true}));
+    w.dispatchEvent(new w.KeyboardEvent('keydown',{code:'ArrowUp',bubbles:true}));w.__advance(.1);
+    check('Forward serve aim produces a flatter arc',game.servePreview.trajectoryLabel==='Flat'&&game.servePreview.velocity.z<ordinaryLift);
+    w.dispatchEvent(new w.KeyboardEvent('keyup',{code:'ArrowUp',bubbles:true}));w.__advance(.1);
+    check('Releasing vertical serve aim restores the standard arc',game.servePreview.trajectoryLabel==='Standard');
+    if(parameters.get('scene')==='charge') {
+      w.dispatchEvent(new w.KeyboardEvent('keydown',{code:'Space',bubbles:true}));w.__advance(1.05);
+      check('Overcharged serve shows coral warning',d.querySelector('#shot-charge-status').dataset.overhit==='true'&&d.querySelector('#shot-charge-status').getAttribute('aria-label')==='OVERHIT RISK');
+      check('Serve preview predicts a real fault',Boolean(game.servePreview.warning));
+      report.serve=game.servePreview;
+    } else if(parameters.get('scene')==='serve') {
+      report.serve=game.servePreview;
+    } else {
+    w.dispatchEvent(new w.KeyboardEvent('keydown',{code:'Space',bubbles:true}));w.__advance(parameters.get('scene')==='power'?1.05:.08);
+    if(parameters.get('scene')==='power')check('Serve power warning follows held charge',game.servePreview.charge===1&&d.querySelector('#shot-charge-status').getAttribute('aria-label')==='OVERHIT RISK');
+    w.dispatchEvent(new w.KeyboardEvent('keyup',{code:'Space',bubbles:true}));w.__advance(.08);
+    const lockedX=game.players[0].x,lockedTarget=game.servePreview.target.x;
+    const lockedCharge=game.servePreview.charge;
+    w.dispatchEvent(new w.KeyboardEvent('keydown',{code:'ArrowRight',bubbles:true}));w.__advance(.25);
+    check('Serve stance and placement lock during the service motion',game.players[0].x===lockedX&&game.servePreview.target.x===lockedTarget);
+    check('Serve power persists after release',game.servePreview.charge===lockedCharge);
+    w.dispatchEvent(new w.KeyboardEvent('keyup',{code:'ArrowRight',bubbles:true}));w.__advance(.6);
+    check('Human serve starts rally',game.phase==='rally');
+    const before=game.players[0].x;
+    w.dispatchEvent(new w.KeyboardEvent('keydown',{code:'KeyA',bubbles:true}));w.__advance(.3);
+    w.dispatchEvent(new w.KeyboardEvent('keyup',{code:'KeyA',bubbles:true}));
+    check('Keyboard movement moves fish',game.players[0].x<before-.3);
+    if(parameters.get('scene')==='controls') {
+      w.deepCourt.settings.set('stopToAim',true);
+      const key=(type,code)=>w.dispatchEvent(new w.KeyboardEvent(type,{code,bubbles:true}));
+      const label=()=>d.querySelector('#shot-charge-status').getAttribute('aria-label');
+      game.ball.place(0,0,4);
+      for(const end of [-1,1]) {
+        if(game.score.end(0)!==end)for(let i=0;i<6;i++)game.score.award(i%2);
+        for(const player of game.players)player.place(player.id===0?0:player.lane*2.5,game.score.end(player.team)*5);
+        const forward=end===-1?'ArrowUp':'ArrowDown',backward=end===-1?'ArrowDown':'ArrowUp';
+        key('keydown','Space');w.__advance(.15);
+        check(`Space shows neutral preview at end ${end}`,label()==='NEUTRAL'&&!d.querySelector('#shot-charge-status').hidden);
+        check(`Keyboard hint reverses at end ${end}`,d.querySelector('#direction-help').textContent.includes(end===-1?'↑/W attack':'↓/S attack'));
+        const planted={x:game.players[0].x,y:game.players[0].y};
+        key('keydown',forward);w.__advance(.15);
+        check(`Toward-net Space shows attack at end ${end}`,label()==='ATTACK');
+        check(`Space aiming holds position at end ${end}`,game.players[0].x===planted.x&&game.players[0].y===planted.y&&game.players[0].speed===0);
+        key('keyup',forward);key('keydown',backward);w.__advance(.15);
+        check(`Away-from-net Space shows defense at end ${end}`,label()==='DEFENSE');
+        key('keyup',backward);key('keydown','ArrowLeft');w.__advance(.15);
+        check(`Sideways Space stays neutral at end ${end}`,label()==='NEUTRAL');
+        key('keyup','Space');key('keyup','ArrowLeft');w.__advance(.15);
+        check(`Release clears the intention preview at end ${end}`,d.querySelector('#shot-charge-status').hidden);
+        game.players[0].place(0,end*9);
+        key('keydown','Space');key('keydown',backward);w.__advance(.75);
+        check(`Deliberate back-glass gesture is previewed at end ${end}`,label()==='GLASS RETURN');
+        key('keyup','Space');key('keyup',backward);w.__advance(.15);
+      }
+      check('Guide explains direction, neutral holds, and the wall-return gesture',d.querySelector('.guide-controls').textContent.includes('relative to the net')&&d.querySelector('.stroke-table').textContent.includes('0.65 seconds'));
+    }
+    game.pause();check('Pause opens menu',d.querySelector('#menu-dialog').open);
+    const controls=d.querySelector('#shot-controls');controls.value='move';controls.dispatchEvent(new w.Event('change'));
+    check('Space controls offer immediate rollback',!game.input.stopToAim&&!w.deepCourt.settings.get('stopToAim')&&d.querySelector('#guide-movement').textContent.includes('Movement stays active'));
+    check('Space controls persist',JSON.parse(w.localStorage.getItem('deep-court.settings.v1')).stopToAim===false);
+    controls.value='stop';controls.dispatchEvent(new w.Event('change'));
+    check('Stop-and-aim can be restored immediately',game.input.stopToAim&&d.querySelector('#guide-movement').textContent.includes('Space stops'));
+    const time=game.time;w.__advance(.1);check('Pause freezes simulation',game.time===time);
+    d.querySelector('#menu-guide').click();await wait(30);check('Guide replaces menu and stays paused',game.paused&&d.querySelector('#guide-dialog').open&&!d.querySelector('#menu-dialog').open);
+    d.querySelector('#guide-done').click();await wait(30);check('Guide returns to paused menu',game.paused&&d.querySelector('#menu-dialog').open);
+    d.querySelector('#resume-button').click();check('Resume closes menu',!game.paused&&!d.querySelector('#menu-dialog').open);
+    w.dispatchEvent(new w.Event('blur'));w.dispatchEvent(new w.Event('blur'));
+    check('Visible focus loss does not open the pause menu',!game.paused&&!d.querySelector('#menu-dialog').open);
+    const resumedTime=game.time;w.__advance(.1);check('Play continues after visible focus loss',game.time>resumedTime);
+    game.pause();w.dispatchEvent(new w.Event('blur'));check('Focus loss cannot resume a paused game',game.paused);d.querySelector('#resume-button').click();
+    const select=d.querySelector('#menu-assistance');select.value='relaxed';select.dispatchEvent(new w.Event('change'));
+    check('Assistance persists',JSON.parse(w.localStorage.getItem('deep-court.settings.v1')).assistance==='relaxed');
+    report.snapshot=game.snapshot();
+    if(parameters.get('scene')==='menu')d.querySelector('#menu-button').click();
+    if(parameters.get('scene')==='guide')d.querySelector('#guide-button').click();
+    if(parameters.get('scene')==='game'&&!parameters.has('human')){
+      game.setController(0,new w.deepCourt.controllers.AIController(124));game.start();w.__advance(3);
+      report.snapshot=game.snapshot();
+    }
+    if(parameters.get('scene')==='simulation'){
+      let glassReturns=0;game.on('hit',shot=>{if(shot.afterGlass)glassReturns++;});
+      game.setController(0,new w.deepCourt.controllers.AIController(124));game.start();
+      for(let block=0;block<8&&game.stats.rallies<2;block++)w.__advance(30);
+      report.snapshot=game.snapshot();check('AI rally has multiple returns',game.stats.bestRally>=4);check('AI match awards points',game.stats.rallies>=2);
+      report.glassReturns=glassReturns;check('AI returns balls after real glass rebounds',glassReturns>=3);
+    }
+    if(parameters.get('scene')==='controls') {
+      game.players[0].place(0,game.score.end(0)*5);
+      w.dispatchEvent(new w.KeyboardEvent('keydown',{code:'Space',bubbles:true}));w.__advance(.7);
+      check('Long neutral hold stays labeled neutral',d.querySelector('#shot-charge-status').getAttribute('aria-label')==='NEUTRAL');
+    }
+    }
+  }
+  if(parameters.get('scene')==='near-view') {
+    const choice=d.querySelector('#court-view');choice.value='near';choice.dispatchEvent(new w.Event('change'));
+    check('Near-side view option is saved',w.deepCourt.settings.get('keepNear')&&JSON.parse(w.localStorage.getItem('deep-court.settings.v1')).keepNear===true);
+    game.start('arcade');
+    const key=(type,code)=>w.dispatchEvent(new w.KeyboardEvent(type,{code,bubbles:true}));
+    key('keydown','Space');w.__advance(.05);key('keyup','Space');w.__advance(.9);
+    for(let i=0;i<5;i++)game.score.award(0);
+    game.rules.beginServe({id:0,team:0},2.5,2);game.rules.floor(-2,5);
+    game.ball.place(-2,5,.04);game.ball.launch({x:0,y:0,z:-1});w.__advance(.1);
+    check('Actual scoring changes the team end',game.phase==='point'&&game.score.end(0)===1);
+    check('Point announcement keeps the completed-point view',game.viewSign===1&&game.players[0].y<0);
+    for(let i=0;i<100&&game.phase==='point';i++)w.__advance(.05);
+    check('Player stays on the near side after changing ends',game.viewSign===-1&&game.players[0].y>0&&game.players[0].y*game.viewSign<0);
+    w.__advance(2);game.ball.place(0,0,4);
+    const player=game.players[0],before={x:player.x,y:player.y};
+    key('keydown','ArrowUp');key('keydown','ArrowRight');w.__advance(.25);
+    check('Screen-up and screen-right movement follow the reversed view',player.x<before.x&&player.y<before.y);
+    key('keyup','ArrowRight');key('keydown','Space');w.__advance(.5);
+    check('Up remains attack and its help text follows the view',game.input.preview(1).type==='attack'&&d.querySelector('#direction-help').textContent.includes('↑/W attack'));
+    key('keyup','Space');key('keyup','ArrowUp');w.__advance(.05);
+    const positions=game.players.map(p=>[p.x,p.y]),points=JSON.stringify(game.score.points);
+    choice.value='ends';choice.dispatchEvent(new w.Event('change'));
+    check('View can be switched off without changing positions or score',game.viewSign===1&&JSON.stringify(positions)===JSON.stringify(game.players.map(p=>[p.x,p.y]))&&points===JSON.stringify(game.score.points));
+    check('View switch cancels the old buffered swing',player.pending===null&&game.input.charge===0);
+    choice.value='near';choice.dispatchEvent(new w.Event('change'));
+    check('Near-side view can be restored immediately',game.viewSign===-1);
+  }
+  if(parameters.has('ball')) {
+    const kind=parameters.get('ball');
+    game.ball.place(0,kind==='far'?7:-7,kind==='rising'?1.7:kind==='falling'?3.4:2.4);
+    if(['rising','falling','bounce'].includes(kind)) {
+      if(kind==='bounce')game.ball.place(0,-4,.08);
+      game.ball.launch({x:1,y:2,z:kind==='rising'?4:kind==='bounce'?-2:-3});
+      w.__advance(.14);
+    }
+  }
+  if(!['welcome','layout'].includes(parameters.get('scene'))&&parameters.get('audio')!=='skip') {
+    await game.whenAudioReady();
+    report.audio=game.audioDiagnostics;check('Seven MP3 assets including metallic fence decode',game.audioAssets.length===7&&game.audioAssets.includes('fence'));
+  }
+  await wait(150);w.__advance(.1);
+  if(game.phase!=='ready') {
+    const layout=GameLayout.measure(w.innerWidth,w.innerHeight);
+    const info=d.querySelector('#game-info').getBoundingClientRect(),tools=d.querySelector('#game-tools').getBoundingClientRect();
+    if(layout.sideRails)check('Score and tools stay beside the court viewport',info.right<=layout.viewport.x+.1&&tools.left>=layout.viewport.x+layout.viewport.width-.1);
+    check('Scoreboard content fits its side area',d.querySelector('#score-wrap').scrollWidth<=d.querySelector('#score-wrap').clientWidth+1);
+    check('Gameplay has no information bar below the court',w.getComputedStyle(d.querySelector('.bottom-bar')).display==='none');
+    const menu=d.querySelector('#menu-button').getBoundingClientRect();
+    check('Top-right menu stays on screen',menu.left>=0&&menu.right<=w.innerWidth&&menu.top>=0&&menu.bottom<=w.innerHeight);
+    check('Charge meter has been removed from the right side',!d.querySelector('#charge-meter')&&!d.querySelector('#game-tools [role="progressbar"]'));
+    report.playingLayout={viewport:[w.innerWidth,w.innerHeight],court:layout.viewport,info:{left:info.left,right:info.right},tools:{left:tools.left,right:tools.right}};
+  }
+  report.snapshot=game.snapshot();
+  const finalPixels=context.getImageData(0,0,canvas.width,canvas.height).data;
+  report.canvas={width:canvas.width,height:canvas.height,clientWidth:canvas.clientWidth,clientHeight:canvas.clientHeight,dpr:w.devicePixelRatio,pixel:[...finalPixels.slice((Math.floor(canvas.height/2)*canvas.width+Math.floor(canvas.width/2))*4,(Math.floor(canvas.height/2)*canvas.width+Math.floor(canvas.width/2))*4+4)]};
+  check('Responsive layout fits viewport',d.documentElement.scrollWidth<=w.innerWidth&&d.documentElement.scrollHeight<=w.innerHeight);
+}catch(error){w.__errors.push(error.stack||String(error));}
+report.errors=[...w.__errors];
+const failures=checks.filter(check=>!check.pass);
+if(report.errors.length||failures.length){const pre=document.createElement('pre');pre.textContent=JSON.stringify(report,null,2);document.body.append(pre);}
+console.log('DEEP_COURT_QA '+JSON.stringify(report));
+await fetch('/__qa__?report='+encodeURIComponent(JSON.stringify(report)));
+</script></body></html>

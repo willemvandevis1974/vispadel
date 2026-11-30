@@ -1,0 +1,92 @@
+import PlayerController from './PlayerController.js';
+import MathUtils from './MathUtils.js';
+import Court from './Court.js';
+import PhysicsWorld from './PhysicsWorld.js';
+
+export default class AIController extends PlayerController {
+  #cooldown = 0;
+  #random;
+  #servePlacement = 0.8;
+  #servePower = 0.4;
+  #secondServePlacement = .25;
+  #secondServePower = .5;
+  #missRecovery = 0;
+  #racketSide = 0;
+  #waitingForGlass = false;
+  constructor(seed = 10) { super(); this.#random = MathUtils.seeded(seed); }
+  get kind() { return 'ai'; }
+  get waitingForGlass() { return this.#waitingForGlass; }
+  sample(context, dt) {
+    this.#cooldown = Math.max(0, this.#cooldown - dt);
+    this.#missRecovery = Math.max(0, this.#missRecovery - dt);
+    const { player, ball, rules, chaser, intercept, phase, server, end, serveAge } = context;
+    this.#waitingForGlass = Boolean(context.waitForBackGlass && player.id === chaser && rules.lastTeam !== player.team);
+    if (rules.lastTeam === player.team) this.#racketSide = 0;
+    const bounds = Court.laneBounds(player.lane, end);
+    const homeDepth = rules.lastTeam === player.team ? 3.6 : rules.service ? Court.SERVICE_LINE + 1 : 6.5;
+    let target = { x: Court.laneCenter(player.lane, end), y: end * homeDepth };
+    let shot = null;
+    if (phase === 'serve') {
+      const second = context.serveAttempt > 1;
+      if (player.id === server && serveAge > 1.2 && !this.#cooldown) {
+        shot = { type: 'defense', charge: second ? this.#secondServePower : this.#servePower }; this.#cooldown = 0.8;
+      }
+      const difference = (second ? this.#secondServePlacement : this.#servePlacement) - context.servePlacement;
+      const aimX = player.id === server && Math.abs(difference) > .015 ? -Math.sign(player.x) * Math.sign(difference) : 0;
+      return { move: { x: 0, y: 0 }, aim: { x: aimX, y: 0 }, shot };
+    }
+    if (ball.active && rules.lastTeam !== player.team && player.id === chaser && intercept && this.#missRecovery === 0) {
+      // Intercept with the racket beside the body, rather than putting the torso on the ball path.
+      let side = this.#racketSide || Math.sign(Court.laneCenter(player.lane, end) - intercept.x) || -end * player.lane;
+      if (Math.abs(MathUtils.clamp(intercept.x + side * .72, bounds.min, bounds.max) - intercept.x) < .5) side *= -1;
+      this.#racketSide = side;
+      target = { x: MathUtils.clamp(intercept.x + side * .72, bounds.min, bounds.max),
+        y: MathUtils.clamp(intercept.y * end + 0.16, 0.65, 9.4) * end };
+      const distance = MathUtils.distance(player, ball);
+      const canReceive = !rules.service || (rules.landed && player.id === rules.receiver);
+      if (!this.#waitingForGlass && canReceive && ball.y * end > 0 && distance < 1.2 && ball.z < 2.8 && ball.z > 0.2 && ball.age > 0.22 && !this.#cooldown) {
+        // A settled double-glass corner return should not inherit a late-preparation
+        // error. Rushed corner contacts keep that risk according to the remaining footwork.
+        const preparationError = rules.glassContacts >= 2 ? MathUtils.clamp((MathUtils.distance(player, target) - .45) / .8, 0, 1) : 1;
+        if (this.#random() < 0.085 * preparationError) { this.#cooldown = 2; this.#missRecovery = 2; }
+        else {
+          const glassDefense = rules.wallRebound && Math.abs(player.y) > 6 && ball.z < 1.85;
+          const defensive = glassDefense || ball.z < 0.65 || (ball.z < 1.9 && (Math.abs(player.y) > 7.5 || this.#random() < 0.18));
+          shot = { type: defensive ? 'defense' : 'attack', charge: defensive ? (this.#random() < (glassDefense ? .8 : .5) ? 0.55 : 0.1) : (ball.z > 2.1 && this.#random() < 0.6 ? 0.65 : 0.13) };
+          this.#cooldown = 0.5;
+        }
+      }
+    }
+    const mustYield = this.#waitingForGlass || rules.lastTeam === player.team || player.id !== chaser || this.#cooldown > 0 ||
+      (rules.service && (!rules.landed || player.id !== rules.receiver));
+    if (!shot && mustYield) target = this.#giveBallSpace(player, ball, target, bounds, end);
+    const move = MathUtils.normalize((target.x - player.x) * 2.5, (target.y - player.y) * 2.5);
+    return { move, aim: { x: (this.#random() < 0.5 ? -1 : 1) * (0.55 + this.#random() * 0.4), y: -end * .3 }, shot };
+  }
+  #giveBallSpace(player, ball, target, bounds, end) {
+    const velocity = ball.velocity;
+    if (!ball.active || !velocity || !ball.position) return target;
+    const ownVelocity = player.velocity;
+    const dx = ball.x - player.x, dy = ball.y - player.y;
+    const vx = velocity.x - ownVelocity.x, vy = velocity.y - ownVelocity.y;
+    const speedSquared = vx * vx + vy * vy;
+    if (speedSquared < .1) return target;
+    if (dx * vx + dy * vy >= 0) return target;
+    const time = MathUtils.clamp(-(dx * vx + dy * vy) / speedSquared, 0, .5);
+    const future = PhysicsWorld.trajectory(ball.position, velocity, time, ball.spin).position;
+    const futurePlayer = { x: player.x + ownVelocity.x * time, y: player.y + ownVelocity.y * time };
+    if (future.z < .2 || future.z > 1.65 || MathUtils.distance(future, futurePlayer) > .6) return target;
+    const side = Math.sign(player.x - future.x) || -end * player.lane;
+    const first = MathUtils.clamp(future.x + side * .85, bounds.min, bounds.max);
+    const other = MathUtils.clamp(future.x - side * .85, bounds.min, bounds.max);
+    const escapeX = Math.abs(first - future.x) >= .6 ? first : other;
+    return { x: escapeX, y: player.y };
+  }
+  reset() {
+    this.#cooldown = 0; this.#missRecovery = 0; this.#racketSide = 0; this.#waitingForGlass = false;
+    this.#servePlacement = this.#random() < .5 ? .15 : .85;
+    this.#servePower = this.#random() < .08 ? .8 + this.#random() * .16 : .25 + this.#random() * .35;
+    this.#secondServePlacement = .18 + this.#random() * .16;
+    this.#secondServePower = .44 + this.#random() * .1;
+  }
+}

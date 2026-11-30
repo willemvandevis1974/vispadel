@@ -1,0 +1,27 @@
+export default class Ball {
+  #position = { x: 0, y: -8, z: 0.7 };
+  #velocity = { x: 0, y: 0, z: 0 };
+  #spin = { top: 0, side: 0 };
+  #active = false;
+  #age = 0;
+  #bounceAge = Infinity;
+  get x() { return this.#position.x; } get y() { return this.#position.y; } get z() { return this.#position.z; }
+  get position() { return { ...this.#position }; }
+  get velocity() { return { ...this.#velocity }; }
+  get spin() { return { ...this.#spin }; }
+  get active() { return this.#active; }
+  get age() { return this.#age; }
+  get bounceAge() { return this.#bounceAge; }
+  place(x, y, z = 0.75) { this.#position = { x, y, z }; this.#velocity = { x: 0, y: 0, z: 0 }; this.#active = false; this.#age = 0; }
+  launch(velocity, spin = 0) {
+    this.#velocity = { ...velocity }; this.#spin = typeof spin === 'number' ? { top: spin, side: 0 } : { ...spin };
+    this.#active = true; this.#age = 0; this.#bounceAge = Infinity;
+  }
+  stop() { this.#active = false; }
+  advance(position, velocity, dt) {
+    this.#position = position; this.#velocity = velocity; this.#age += dt; this.#bounceAge += dt;
+    const decay = Math.exp(-dt * 0.8); this.#spin.top *= decay; this.#spin.side *= decay;
+  }
+  collide(position, velocity, floor = false) { this.#position = position; this.#velocity = velocity; if (floor) this.#bounceAge = 0; }
+  snapshot() { return { ...this.#position, vx: this.#velocity.x, vy: this.#velocity.y, vz: this.#velocity.z, spin: this.spin, active: this.#active }; }
+}
