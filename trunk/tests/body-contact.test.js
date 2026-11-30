@@ -25,6 +25,7 @@ test('AI lines up its racket beside the intercept rather than driving its body o
   const player = new Player({ id: 1, team: 0, lane: 1, name: 'Coral', sprite: 'coral', controller: new AIController(71) });
   player.place(2, -5);
   const ball = new Ball(); ball.place(2, -6, 2.9); ball.launch({ x: 0, y: -3, z: -1 });
+  ball.advance(ball.position, ball.velocity, .4); // This checks footwork after reading the incoming shot.
   for (let i = 0; i < 180; i++) player.update({ player, ball, end: -1, phase: 'rally',
     rules: { lastTeam: 1, service: false }, chaser: 1, intercept: { x: 2, y: -6 } }, 1 / 120, 'balanced');
   assert.ok(player.x > 2.6 && player.x < 2.85, JSON.stringify(player.snapshot()));
@@ -34,6 +35,7 @@ test('a non-hitting AI sidesteps a low incoming ball while staying in its lane',
   const player = new Player({ id: 1, team: 0, lane: 1, name: 'Coral', sprite: 'coral', controller: new AIController(71) });
   player.place(2.35, -5);
   const ball = new Ball(); ball.place(2.35, -3.5, 1.2); ball.launch({ x: 0, y: -5, z: 0 });
+  ball.advance(ball.position, ball.velocity, .4);
   const command = player.controller.sample({ player, ball, end: -1, phase: 'rally',
     rules: { lastTeam: 1, service: false }, chaser: 0 }, 1 / 120);
   assert.ok(Math.abs(command.move.x) > .8); assert.equal(command.move.y, 0);

@@ -5,6 +5,7 @@ export default class Ball {
   #active = false;
   #age = 0;
   #bounceAge = Infinity;
+  #shotId = 0;
   get x() { return this.#position.x; } get y() { return this.#position.y; } get z() { return this.#position.z; }
   get position() { return { ...this.#position }; }
   get velocity() { return { ...this.#velocity }; }
@@ -12,8 +13,10 @@ export default class Ball {
   get active() { return this.#active; }
   get age() { return this.#age; }
   get bounceAge() { return this.#bounceAge; }
+  get shotId() { return this.#shotId; }
   place(x, y, z = 0.75) { this.#position = { x, y, z }; this.#velocity = { x: 0, y: 0, z: 0 }; this.#active = false; this.#age = 0; }
   launch(velocity, spin = 0) {
+    this.#shotId++;
     this.#velocity = { ...velocity }; this.#spin = typeof spin === 'number' ? { top: spin, side: 0 } : { ...spin };
     this.#active = true; this.#age = 0; this.#bounceAge = Infinity;
   }

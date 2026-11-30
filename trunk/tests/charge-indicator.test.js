@@ -63,6 +63,27 @@ test('the smash-ready glow stays off for low, distant, glass-return, friendly an
   assert.equal(ChargeIndicator.state(game).ready, false); input.dispose();
 });
 
+test('qualifying finish opportunities show a distinct por tres/cuatro indicator using the actual shot threshold', () => {
+  for (const end of [-1, 1]) for (const side of [-1, 0, 1]) {
+    const { game, input, player, key } = charging(end, 'attack', .8);
+    player.place(0, end * 1.6); game.ball.place(.95, player.y, 2.6);
+    game.ball.launch({ x: 0, y: 0, z: 0 }); game.ball.advance(game.ball.position, game.ball.velocity, .3);
+    key('keydown', 'Space'); key('keydown', end < 0 ? 'KeyW' : 'KeyS'); input.poll(.8, end);
+    if (side) key('keydown', side < 0 ? 'KeyA' : 'KeyD');
+    const indicator = ChargeIndicator.state(game), command = input.preview(end);
+    const shot = new ShotSelector().choose(player, game.ball, game.rules, command, end);
+    assert.equal(indicator.finishReady, true); assert.equal(indicator.color, '#7cf4ce');
+    assert.equal(indicator.hint, `${side ? 'Por tres' : 'Por cuatro'} ready`);
+    assert.equal(indicator.threshold, ShotSelector.shotTuning(player, game.ball).finish.charge);
+    assert.equal(shot.finish, side ? 'Por tres' : 'Por cuatro');
+    assert.deepEqual(ChargeIndicator.state(game), indicator, 'Drawing the indicator must not reroll the opportunity.');
+    const labels = [], ctx = new Proxy({ fillText(text) { labels.push(text); } }, { get: (target, key) => target[key] ?? (() => {}) });
+    ChargeIndicator.draw(ctx, { project: () => ({ x: 100, y: 100, scale: 50 }) }, indicator);
+    assert.deepEqual(labels, [indicator.finishKind.toUpperCase()]);
+    input.dispose();
+  }
+});
+
 test('serve power uses the safe-charge notch and turns coral on overcharge, then disappears on release', () => {
   const { game, input, key } = charging(-1, 'neutral', .6), planner = new ServePlanner();
   game.phase = 'serve'; game.serveToss = -1; planner.reset(2.65, -1);

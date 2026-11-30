@@ -236,7 +236,7 @@ export default class UI {
     hit.style.setProperty('--shot-color', charge?.color ?? '#deef91');
     hit.classList.toggle('charging', Boolean(charge));
     this.#text('touch-hit-label', serving ? 'SERVE' : 'HIT');
-    this.#text('touch-hit-intent', charge?.label ?? (serving ? 'HOLD FOR POWER' : 'HOLD TO AIM'));
+    this.#text('touch-hit-intent', charge?.finishReady ? charge.finishKind.toUpperCase() : charge?.label ?? (serving ? 'HOLD FOR POWER' : 'HOLD TO AIM'));
     hit.setAttribute('aria-label', charge ? `${charge.label}, ${Math.round(charge.charge * 100)} percent. Release to swing.` : 'Hold to stop and aim. Release to hit.');
     this.#text('touch-stick-label', game.input.preparing ? 'AIM' : serving ? 'PLACE SERVE' : 'MOVE');
     this.#text('touch-instruction', serving ? 'Left/right: placement. Up: flat. Down: high. Hold SERVE for power.' : game.input.preparing ? 'Up: attack. Down: defense. Center: neutral. Release HIT to swing.' : 'Move into position. Hold HIT, aim, release.');

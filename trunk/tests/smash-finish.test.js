@@ -49,14 +49,50 @@ test('exceptional net smashes bounce legally then clear the intended wall at bot
   }
 });
 
-test('smash finish requires close net position, high contact, near-full power and excellent contact quality', () => {
+test('smash finish still requires net position, high contact, power and good contact quality', () => {
   for (const end of [-1, 1]) for (const context of [
-    { depth: 1.2 }, { height: 2.5 }, { charge: .8 }, { distance: 1 }, { speed: 3 },
+    { depth: 2.5 }, { height: 2.1 }, { charge: .6 }, { distance: 1.3 }, { speed: 10 },
     { type: 'neutral' }, { type: 'defense' }, { wall: true }
   ]) {
     const flight = smash({ end, ...context }); flight.advance();
     assert.doesNotMatch(flight.rules.result?.reason ?? '', /^Por (tres|cuatro)/, JSON.stringify(context));
   }
+});
+
+test('the wider finish window produces real exits from imperfect contacts farther from the net', () => {
+  for (const end of [-1, 1]) for (const side of [-1, 0, 1]) {
+    const flight = smash({ end, side, depth: 1.6, height: 2.6, charge: .8, distance: .95 });
+    assert.ok(flight.shot.finish, JSON.stringify({ end, side, shot: flight.shot }));
+    flight.advance();
+    assert.deepEqual(flight.events.map(event => event.type), ['bounce']);
+    assert.match(flight.rules.result?.reason ?? '', side ? /^Por tres/ : /^Por cuatro/);
+  }
+});
+
+test('randomized finish thresholds are bounded, stable through a stroke and shared by preview and selection', () => {
+  const ball = new Ball(), player = { id: 0, x: -.95, y: -1.6, speed: 0 };
+  ball.place(0, -1.6, 2.6);
+  const rules = { bounces: 0, wallRebound: false }, command = { type: 'attack', charge: .8, aim: { x: 0, y: 1 } };
+  const profiles = new Set(), velocities = new Set();
+  for (let i = 0; i < 80; i++) {
+    ball.launch({ x: 0, y: 0, z: 0 });
+    const tuning = ShotSelector.shotTuning(player, ball), finish = tuning.finish;
+    profiles.add(JSON.stringify(tuning));
+    assert.ok(finish.netDistance >= 2.05 && finish.netDistance <= 2.35);
+    assert.ok(finish.contactHeight >= 2.22 && finish.contactHeight <= 2.38);
+    assert.ok(finish.charge >= .665 && finish.charge <= .735);
+    assert.ok(finish.quality >= .77 && finish.quality <= .83);
+    const preview = ShotSelector.finishStatus(player, ball, rules, command, -1);
+    assert.equal(preview.ready, true);
+    ball.advance(ball.position, ball.velocity, .01);
+    assert.deepEqual(ShotSelector.shotTuning(player, ball), tuning, 'Advancing time must not reroll the thresholds.');
+    assert.deepEqual(ShotSelector.finishStatus(player, ball, rules, command, -1), preview);
+    const selected = new ShotSelector().choose(player, ball, rules, command, -1);
+    assert.equal(selected.finish, preview.kind);
+    assert.deepEqual(selected.velocity, preview.plan.velocity);
+    velocities.add(JSON.stringify(selected.velocity));
+  }
+  assert.equal(profiles.size, 80); assert.equal(velocities.size, 80);
 });
 
 test('a planned smash finish can still be returned after its bounce before leaving the enclosure', () => {

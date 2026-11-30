@@ -468,6 +468,80 @@ test('a live fence impact plays the metallic fence sample rather than the bubble
     session.advance(.05);assert.ok(sounds.includes('fence'));assert.ok(!sounds.includes('bubble'));
   }finally{game?.dispose();AudioManager.prototype.play=play;}
 });
+test('ordinary diagonal keyboard returns can bounce then hit the mesh from net position at both ends',()=>{
+  const play=AudioManager.prototype.play;
+  for(const end of [-1,1])for(const side of [-1,1])for(const bounces of [0,1]){
+    const sounds=[];let game;
+    AudioManager.prototype.play=function(name){sounds.push(name);};
+    try{
+      const session=harness();game=session.game;const {key,advance}=session;game.start();
+      key('keydown','Space');advance(.05);key('keyup','Space');advance(.85);
+      game.ball.stop();
+      if(end===1)for(let i=0;i<6;i++)game.score.award(i%2);
+      for(const player of game.players){
+        if(player.id!==0)game.setController(player.id,new RemoteController());
+        player.place(player.id===0?0:player.lane*2.5,game.score.end(player.team)*(player.id===0?3:8.5));
+      }
+      key('keydown',end===-1?'ArrowUp':'ArrowDown');
+      key('keydown',side===-1?'ArrowLeft':'ArrowRight');
+      key('keydown','Space');advance(.35);
+      game.rules.beginServe({id:0,team:0},2.5,2);game.rules.floor(-2,-end*5);
+      game.rules.hit({id:2,team:1},{y:-end*5});
+      if(bounces)game.rules.floor(.9,end*3);
+      game.ball.place(.9,end*3,1.3);game.ball.launch({x:0,y:0,z:0});
+      game.ball.advance(game.ball.position,game.ball.velocity,.2);
+      sounds.length=0;key('keyup','Space');
+      for(let i=0;i<80&&game.phase==='rally'&&!sounds.includes('fence');i++)advance(.05);
+      const diagnostic=JSON.stringify({end,side,bounces,sounds,snapshot:game.snapshot()});
+      assert.equal(game.lastShot?.name,bounces?'Forehand':'Volley',diagnostic);
+      assert.deepEqual(sounds.filter(name=>['bounce','fence','glass'].includes(name)),['bounce','fence'],diagnostic);
+      assert.equal(game.rules.result,null,diagnostic);
+    }finally{game?.dispose();AudioManager.prototype.play=play;}
+  }
+});
+test('fence cuts and por tres/cuatro beat active defenders while positioned opponents can still return finishes',()=>{
+  const play=AudioManager.prototype.play;
+  const totals={fence:0,side:0,back:0,returned:0,finishReturned:0};
+  for(const kind of ['fence','side','back'])for(const end of [-1,1])for(const side of (kind==='back'?[0]:[-1,1])){
+    for(const x of [-2,0,2])for(const defenderDepth of [1.2,3.6])for(const depth of (kind==='fence'?[1.5,3]:[1.4,1.9])){
+      const sounds=[];let game;
+      try{
+        const session=harness();game=session.game;const {settings,key,advance}=session;
+        settings.set('aiDifficulty','hard');game.start();
+        key('keydown','Space');advance(.05);key('keyup','Space');advance(.85);game.ball.stop();
+        if(end===1)for(let i=0;i<6;i++)game.score.award(i%2);
+        game.setController(1,new RemoteController());
+        game.setController(2,new AIController(71));game.setController(3,new AIController(81));
+        game.players[0].place(x,end*depth);
+        game.rules.beginServe({id:0,team:0},2.5,2);game.rules.floor(-2,-end*5);
+        game.rules.hit({id:2,team:1},{y:-end*5});
+        key('keydown',end===-1?'ArrowUp':'ArrowDown');
+        if(side)key('keydown',side===-1?'ArrowLeft':'ArrowRight');
+        key('keydown','Space');advance(kind==='fence'?.35:.8);
+        for(const player of game.players.slice(2))player.place(-end*player.lane*2.35,-end*defenderDepth);
+        game.ball.place(x+.95,end*depth,kind==='fence'?1.3:2.6);
+        game.ball.launch({x:0,y:0,z:0});game.ball.advance(game.ball.position,game.ball.velocity,.2);
+        AudioManager.prototype.play=name=>sounds.push(name);
+        let returned=false,hit=null;const points=[];
+        game.on('hit',shot=>{if(shot.playerId===0)hit=shot;else if(shot.playerId>=2)returned=true;});
+        game.on('point',point=>points.push(point));key('keyup','Space');
+        for(let i=0;i<80&&game.phase==='rally'&&!returned&&!sounds.includes('fence');i++)advance(.05);
+        const diagnostic=JSON.stringify({kind,end,side,x,defenderDepth,sounds,points,snapshot:game.snapshot()});
+        assert.ok(hit,diagnostic);
+        if(returned){totals.returned++;if(kind!=='fence')totals.finishReturned++;}
+        else if(kind==='fence'&&sounds.includes('fence')){
+          totals.fence++;assert.ok(sounds.indexOf('bounce')<sounds.indexOf('fence'),diagnostic);
+        }else if(kind!=='fence'){
+          assert.ok(points.some(point=>point.reason.startsWith(kind==='side'?'Por tres':'Por cuatro')),diagnostic);
+          totals[kind]++;
+        }
+        assert.ok(!points.some(point=>point.reason==='Ball bounced on your own side'),diagnostic);
+      }finally{game?.dispose();AudioManager.prototype.play=play;}
+    }
+  }
+  assert.ok(totals.fence>=8&&totals.side>=8&&totals.back>=4,JSON.stringify(totals));
+  assert.ok(totals.finishReturned>0,`An active defender in position must still be able to return a finish: ${JSON.stringify(totals)}`);
+});
 test('AI returns tight corner shots through side and back glass at both ends and on both sides',()=>{
   for(const end of [-1,1])for(const sign of [-1,1])for(const [width,depth] of [[4.9,8.8],[4.9,9.95]]){
     const {game,advance,key}=harness();game.start();

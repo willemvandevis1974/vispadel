@@ -17,19 +17,22 @@ export default class ChargeIndicator {
     if (serving && (serve?.server !== player.id || game.serveToss >= 0)) return null;
     const charge = MathUtils.clamp(intent.charge, 0, 1), type = serving ? 'serve' : intent.type;
     const overhit = serving && charge > serve.safeCharge;
-    const threshold = serving ? serve.safeCharge : type === 'attack' ? ShotSelector.SMASH_CHARGE : null;
+    let threshold = serving ? serve.safeCharge : type === 'attack' ? ShotSelector.SMASH_CHARGE : null;
     const ball = game.ball, rules = game.rules;
     const ready = type === 'attack' && charge > ShotSelector.SMASH_CHARGE && ball.active && ball.age >= .18 &&
       ball.z >= ShotSelector.HIGH_CONTACT && ball.z <= ShotSelector.MAX_CONTACT_HEIGHT && !rules.wallRebound &&
       rules.lastTeam !== player.team && (!rules.service || (rules.landed && rules.receiver === player.id)) &&
       ball.y * end >= -.65 && MathUtils.distance(player, ball) <= ShotSelector.ASSISTANCE[game.settings.get('assistance')].reach;
     const wallDefense = !serving && ShotIntent.isWallReturn(player, intent, end);
+    const finish = !serving && ready ? ShotSelector.finishStatus(player, ball, rules, intent, end) : null;
+    const finishReady = Boolean(finish?.ready);
+    if (finishReady) threshold = finish.threshold;
     const label = serving ? (overhit ? 'OVERHIT RISK' : 'SERVE POWER') : wallDefense ? 'GLASS RETURN' : type.toUpperCase();
-    const hint = serving ? `${serve.trajectoryLabel} serve` : ready ? 'Smash ready' :
+    const hint = serving ? `${serve.trajectoryLabel} serve` : finishReady ? `${finish.kind} ready` : ready ? 'Smash ready' :
       type === 'attack' && charge > ShotSelector.SMASH_CHARGE ? 'Smash power' :
       wallDefense ? 'Own glass' : type === 'defense' && charge > .3 ? 'Lob' : 'Release to swing';
-    return { player, type, charge, threshold, ready, overhit, label, hint,
-      color: overhit ? ChargeIndicator.COLORS.overhit : ChargeIndicator.COLORS[intent.type] };
+    return { player, type, charge, threshold, ready, finishReady, finishKind: finishReady ? finish.kind : null, overhit, label, hint,
+      color: overhit ? ChargeIndicator.COLORS.overhit : finishReady ? '#7cf4ce' : ChargeIndicator.COLORS[intent.type] };
   }
 
   static draw(ctx, camera, state) {
@@ -54,6 +57,11 @@ export default class ChargeIndicator {
       if (state.ready) { ctx.shadowColor = '#fffde6'; ctx.shadowBlur = 9; }
       ctx.beginPath(); ctx.moveTo((rx - 4) * Math.cos(angle), (ry - 4) * Math.sin(angle));
       ctx.lineTo((rx + 4) * Math.cos(angle), (ry + 4) * Math.sin(angle)); ctx.stroke();
+    }
+    if (state.finishReady) {
+      ctx.shadowColor = '#022e3b'; ctx.shadowBlur = 4;
+      ctx.fillStyle = state.color; ctx.textAlign = 'center'; ctx.font = '700 11px system-ui';
+      ctx.fillText(state.finishKind.toUpperCase(), 0, -ry - 11);
     }
     ctx.restore();
   }

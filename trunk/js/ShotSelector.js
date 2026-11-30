@@ -9,8 +9,13 @@ export default class ShotSelector {
   static SMASH_CHARGE = .42;
   static HIGH_CONTACT = 1.85;
   static MAX_CONTACT_HEIGHT = 3.15;
+  static CLEAN_AIM = Object.freeze({ minQuality: .8, fullQuality: .95, bonus: .15 });
+  static FENCE_AIM = Object.freeze({
+    minQuality: .7, fullQuality: .9, minAim: .45, fullAim: Math.SQRT1_2,
+    fullDistance: 3.5, maxDistance: 5, width: 4.2, depth: 2.5, pace: .825
+  });
   static SMASH_FINISH = Object.freeze({
-    netDistance: 1.1, contactHeight: 2.65, charge: .85, quality: .94,
+    netDistance: 2.2, contactHeight: 2.3, charge: .70, quality: .80,
     flightTime: .17, sideRiseTime: .36, backRiseTime: .55
   });
   static ASSISTANCE = Object.freeze({
@@ -21,7 +26,34 @@ export default class ShotSelector {
   #random;
   #wallReturns = new WallReturnPlanner();
   #aiVariation;
-  constructor(seed = 23) { this.#random = MathUtils.seeded(seed); this.#aiVariation = new AIShotVariation(seed + 1471); }
+  #seed;
+  constructor(seed = 23) { this.#seed = seed; this.#random = MathUtils.seeded(seed); this.#aiVariation = new AIShotVariation(seed + 1471); }
+  static contactQuality(player, ball) {
+    return MathUtils.clamp(1 - Math.abs(MathUtils.distance(player, ball) - .72) * .6 - player.speed * .025, .3, 1);
+  }
+  static shotTuning(player, ball, seed = 23) {
+    // Derive a separate stream from the incoming stroke. Previewing a shot never
+    // consumes randomness, and bounces or rendering frames never reroll it.
+    const random = MathUtils.seeded(seed ^ Math.imul((ball.shotId ?? 0) + 1, 73856093) ^ Math.imul((player.id ?? 0) + 1, 19349663));
+    const vary = (value, spread) => value + (random() * 2 - 1) * spread;
+    const finish = this.SMASH_FINISH, fence = this.FENCE_AIM;
+    return {
+      finish: { ...finish, netDistance: vary(finish.netDistance, .15), contactHeight: vary(finish.contactHeight, .08),
+        charge: vary(finish.charge, .035), quality: vary(finish.quality, .03),
+        flightTime: vary(finish.flightTime, .005), sideRiseTime: vary(finish.sideRiseTime, .01), backRiseTime: vary(finish.backRiseTime, .015) },
+      fence: { ...fence, minQuality: vary(fence.minQuality, .015), fullQuality: vary(fence.fullQuality, .015),
+        minAim: vary(fence.minAim, .015), fullDistance: vary(fence.fullDistance, .12), maxDistance: vary(fence.maxDistance, .15),
+        width: vary(fence.width, .07), depth: vary(fence.depth, .12), pace: vary(fence.pace, .025) }
+    };
+  }
+  static finishStatus(player, ball, rules, command, end, seed = 23) {
+    const finish = this.shotTuning(player, ball, seed).finish;
+    const qualified = command.type === 'attack' && !rules.wallRebound && Math.abs(player.y) <= finish.netDistance &&
+        Math.abs(ball.y) <= finish.netDistance + .3 && ball.y * end >= -.65 &&
+        ball.z >= finish.contactHeight && command.charge >= finish.charge && this.contactQuality(player, ball) >= finish.quality;
+    const plan = qualified ? this.#planFinish(ball.position, command.aim, end, finish) : null;
+    return { threshold: finish.charge, kind: Math.abs(command.aim.x) > .45 ? 'Por tres' : 'Por cuatro', ready: Boolean(plan), plan };
+  }
   choose(player, ball, rules, command, end, assistance = 'balanced', aiContext = {}) {
     const attack = command.type === 'attack', defense = command.type === 'defense', charge = command.charge;
     if (ShotIntent.isWallReturn(player, command, end)) {
@@ -47,22 +79,37 @@ export default class ShotSelector {
     else if (half) { name = 'Half-volley'; flight = 1.42; targetDepth = 6.8; spin = -0.8; }
     else if (rules.bounces === 0) { name = 'Volley'; flight = attack ? 0.95 : defense ? 1.25 : 1.1; targetDepth = attack ? 7.0 : defense ? 3.2 : 6.2; spin = -1.5; }
     else { name = ball.x < player.x - 0.15 ? 'Backhand' : 'Forehand'; flight = attack ? 1.3 : defense ? 1.65 : 1.48; targetDepth = attack ? 7.9 : defense ? 6.4 : 7.1; spin = attack ? 1.8 : defense ? -1.2 : .4; }
-    const distance = MathUtils.distance(player, ball);
-    const quality = MathUtils.clamp(1 - Math.abs(distance - 0.72) * 0.6 - player.speed * 0.025, 0.3, 1);
-    const finish = ShotSelector.SMASH_FINISH;
-    if (name === 'Smash' && Math.abs(player.y) <= finish.netDistance &&
-      Math.abs(ball.y) <= finish.netDistance + .3 && ball.z >= finish.contactHeight &&
-      charge >= finish.charge && quality >= finish.quality) {
-      return { name, ...this.#smashFinish(ball.position, command.aim, end),
-        quality, family: command.type };
+    const quality = ShotSelector.contactQuality(player, ball);
+    const tuning = ShotSelector.shotTuning(player, ball, this.#seed);
+    const finish = name === 'Smash' ? ShotSelector.finishStatus(player, ball, rules, command, end, this.#seed) : null;
+    if (finish?.ready) {
+      return { name, ...finish.plan,
+        quality, family: command.type, finish: Math.abs(command.aim.x) > .45 ? 'Por tres' : 'Por cuatro' };
     }
     const config = ShotSelector.ASSISTANCE[assistance];
     const timingError = (1 - quality) * config.error;
     const aimX = command.aim.x;
-    let targetX = MathUtils.clamp(-ball.x * 0.48 + aimX * 3.5, -4.45, 4.45);
+    // Reward a well-positioned, settled contact with a little more sideways aim.
+    const cleanAim = ShotSelector.CLEAN_AIM;
+    const aimBonus = cleanAim.bonus * MathUtils.clamp(
+      (quality - cleanAim.minQuality) / (cleanAim.fullQuality - cleanAim.minQuality), 0, 1);
+    let targetX = MathUtils.clamp(-ball.x * 0.48 + aimX * 3.5 * (1 + aimBonus), -4.45, 4.45);
     targetX += (this.#random() - 0.5) * timingError * 3.6;
     targetX = MathUtils.lerp(targetX, MathUtils.clamp(targetX, -3.95, 3.95), config.aimAssist);
     targetDepth += command.aim.y * -end * 0.85;
+    // A wide landing alone still sends deep shots into the corner glass. From
+    // good net position, deliberate sideways aim also opens a shorter angle
+    // so the ball can bounce before reaching the mesh (the middle 6 metres).
+    if (name !== 'Lob') {
+      const fence = tuning.fence;
+      const wide = MathUtils.clamp((Math.abs(aimX) - fence.minAim) / (fence.fullAim - fence.minAim), 0, 1);
+      const contact = MathUtils.clamp((quality - fence.minQuality) / (fence.fullQuality - fence.minQuality), 0, 1);
+      const position = MathUtils.clamp((fence.maxDistance - Math.abs(ball.y)) / (fence.maxDistance - fence.fullDistance), 0, 1);
+      const angle = wide * contact * position;
+      targetX = MathUtils.lerp(targetX, Math.sign(aimX) * fence.width, angle);
+      targetDepth = MathUtils.lerp(targetDepth, Math.min(targetDepth, fence.depth), angle);
+      if (attack) flight *= MathUtils.lerp(1, fence.pace, angle);
+    }
     if (attack && !high) flight *= 1 - MathUtils.clamp(charge, 0, 1) * 0.14;
     if (!attack && !defense) flight *= 1 - MathUtils.clamp(charge, 0, 1) * 0.08;
     let target = { x: targetX, y: -end * MathUtils.clamp(targetDepth, 1, 9.3), z: 0.034 };
@@ -88,19 +135,40 @@ export default class ShotSelector {
     const ratio = 1 + PhysicsWorld.DRAG * y / vy;
     return ratio > 0 ? -Math.log(ratio) / PhysicsWorld.DRAG : -1;
   }
-  #smashFinish(start, aim, end) {
-    const settings = ShotSelector.SMASH_FINISH;
-    const sideways = Math.abs(aim.x) > .45;
-    const riseTime = sideways ? settings.sideRiseTime : settings.backRiseTime;
-    const flight = settings.flightTime;
+  static #planFinish(start, aim, end, settings) {
+    const sideways = Math.abs(aim.x) > .45, axis = sideways ? 'x' : 'y';
+    const exit = sideways ? { x: Math.sign(aim.x) * Court.HALF_WIDTH, y: -end * 5.55 } : { x: start.x, y: -end * Court.HALF_LENGTH };
     const integral = time => (1 - Math.exp(-PhysicsWorld.DRAG * time)) / PhysicsWorld.DRAG;
-    // Pick a steep first bounce with enough remaining travel for the ball to rise
-    // above the enclosure. The ordinary floor rebound and drag decide the exit.
-    const before = integral(flight), after = PhysicsWorld.FLOOR_SPEED_RETENTION * Math.exp(-PhysicsWorld.DRAG * flight) * integral(riseTime);
-    const fraction = before / (before + after);
-    const exit = sideways ? { x: Math.sign(aim.x) * Court.HALF_WIDTH, y: -end * 4 } : { x: start.x, y: -end * Court.HALF_LENGTH };
-    const target = { x: MathUtils.lerp(start.x, exit.x, fraction),
-      y: MathUtils.lerp(start.y, exit.y, fraction), z: .034 };
-    return { target, velocity: PhysicsWorld.solve(start, target, flight), spin: { top: 5, side: 0 } };
+    // Find a legal steep bounce, then check the ordinary rebound can actually
+    // clear the enclosure. Lower/deeper contacts need a steeper, faster smash.
+    for (const scale of [1, .9, .8, .7, .6]) {
+      const flight = settings.flightTime * scale;
+      const rise = sideways ? settings.sideRiseTime : settings.backRiseTime;
+      const before = integral(flight), after = PhysicsWorld.FLOOR_SPEED_RETENTION * Math.exp(-PhysicsWorld.DRAG * flight) * integral(rise);
+      let low = Math.max(before / (before + after), (Math.abs(start.y) + .05) / (Math.abs(start.y) + Math.abs(exit.y))), high = .95;
+      let target, velocity;
+      for (let i = 0; i < 14; i++) {
+        const fraction = (low + high) / 2;
+        target = { x: MathUtils.lerp(start.x, exit.x, fraction), y: MathUtils.lerp(start.y, exit.y, fraction), z: .034 };
+        velocity = PhysicsWorld.solve(start, target, flight);
+        const ratio = 1 + PhysicsWorld.DRAG * start.y / velocity.y;
+        const netTime = ratio > 0 ? -Math.log(ratio) / PhysicsWorld.DRAG : -1;
+        const height = netTime > 0 ? PhysicsWorld.trajectory(start, velocity, netTime).position.z : Infinity;
+        if (height < 1.02) low = fraction; else high = fraction;
+      }
+      const impact = PhysicsWorld.trajectory(start, velocity, flight).velocity;
+      const top = 5 * Math.exp(-flight * .8), rebound = {
+        x: impact.x * PhysicsWorld.FLOOR_SPEED_RETENTION,
+        y: impact.y * PhysicsWorld.FLOOR_SPEED_RETENTION * (1 + top * .016),
+        z: -impact.z * MathUtils.clamp(.74 + top * .014, .64, .87)
+      };
+      const ratio = 1 - PhysicsWorld.DRAG * (exit[axis] - target[axis]) / rebound[axis];
+      if (ratio <= 0 || ratio >= 1) continue;
+      const atWall = PhysicsWorld.trajectory(target, rebound, -Math.log(ratio) / PhysicsWorld.DRAG).position;
+      if (atWall.z >= (sideways ? 3 : 4) + .2 && (!sideways || Math.abs(atWall.y) < 5.9)) {
+        return { target, velocity, spin: { top: 5, side: 0 } };
+      }
+    }
+    return null;
   }
 }

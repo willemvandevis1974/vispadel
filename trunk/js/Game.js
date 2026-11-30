@@ -192,7 +192,8 @@ export default class Game {
         partner: this.#players.find(other => other.team === player.team && other.id !== player.id),
         phase: this.#phase, server: this.#score.server, serveAge: this.#serveAge, serveAttempt: this.#serveAttempt, viewSign: this.#view.sign,
         servePlacement: this.#servePlanner.placement,
-        chaser: plan?.chaser, intercept: plan?.intercept, waitForBackGlass: plan?.waitForBackGlass }, dt, player.controller.kind === 'ai' ? 'balanced' : this.#settings.get('assistance'));
+        chaser: plan?.chaser, intercept: plan?.intercept, waitForBackGlass: plan?.waitForBackGlass,
+        difficulty: this.#settings.get('aiDifficulty') }, dt, player.controller.kind === 'ai' ? 'balanced' : this.#settings.get('assistance'));
       if (player.controller.yieldingToPartner) player.cancelShot();
     }
     if (this.#phase === 'serve') { this.#serve(dt); return; }

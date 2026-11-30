@@ -4,6 +4,7 @@ import Court from './Court.js';
 import PhysicsWorld from './PhysicsWorld.js';
 
 export default class AIController extends PlayerController {
+  static REACTION = Object.freeze({ easy: .25, medium: .15, hard: .08 });
   #cooldown = 0;
   #random;
   #servePlacement = 0.8;
@@ -14,7 +15,13 @@ export default class AIController extends PlayerController {
   #racketSide = 0;
   #waitingForGlass = false;
   #partnerSpace = null;
-  constructor(seed = 10) { super(); this.#random = MathUtils.seeded(seed); }
+  #reactionRandom;
+  #trackedShot = null;
+  #difficulty = null;
+  #response = { delay: 0, reach: 1.2, minAge: .22, minHeight: .2, maxHeight: 2.8, cooldown: .5 };
+  #movementTarget = null;
+  #aim = { x: .7, y: 0 };
+  constructor(seed = 10) { super(); this.#random = MathUtils.seeded(seed); this.#reactionRandom = MathUtils.seeded(Math.imul(seed + 911, 2654435761)); }
   get kind() { return 'ai'; }
   get waitingForGlass() { return this.#waitingForGlass; }
   get yieldingToPartner() { return this.#partnerSpace !== null; }
@@ -22,6 +29,15 @@ export default class AIController extends PlayerController {
     this.#cooldown = Math.max(0, this.#cooldown - dt);
     this.#missRecovery = Math.max(0, this.#missRecovery - dt);
     const { player, ball, rules, chaser, intercept, phase, server, end, serveAge } = context;
+    const difficulty = context.difficulty ?? 'easy';
+    if (ball.active && (this.#trackedShot !== ball.shotId || this.#difficulty !== difficulty)) {
+      this.#trackedShot = ball.shotId; this.#difficulty = difficulty;
+      const vary = (value, spread) => value + (this.#reactionRandom() * 2 - 1) * spread;
+      const base = AIController.REACTION[difficulty] ?? AIController.REACTION.easy;
+      this.#response = { delay: vary(base, base * .2), reach: vary(1.2, .06), minAge: vary(.22, .02),
+        minHeight: vary(.2, .02), maxHeight: vary(2.8, .06), cooldown: vary(.5, .05) };
+      this.#aim = { x: (this.#reactionRandom() < .5 ? -1 : 1) * vary(.75, .2), y: -end * .3 };
+    }
     this.#waitingForGlass = Boolean(context.waitForBackGlass && player.id === chaser && rules.lastTeam !== player.team);
     if (rules.lastTeam === player.team) this.#racketSide = 0;
     const bounds = Court.laneBounds(player.lane, end);
@@ -40,8 +56,16 @@ export default class AIController extends PlayerController {
     const partnerSpace = this.#givePartnerSpace(context, bounds, end);
     if (partnerSpace) {
       this.#waitingForGlass = false;
+      this.#movementTarget = partnerSpace;
       return { move: MathUtils.normalize((partnerSpace.x - player.x) * 2.5, (partnerSpace.y - player.y) * 2.5),
         aim: { x: 0, y: -end * .3 }, shot: null };
+    }
+    if (ball.active && rules.lastTeam !== player.team && ball.age < this.#response.delay) {
+      // Continue the previous recovery while reading the new shot. Do not head
+      // toward its predicted interception point before the reaction has elapsed.
+      this.#waitingForGlass = false;
+      const previous = this.#movementTarget ?? player;
+      return { move: MathUtils.normalize((previous.x - player.x) * 2.5, (previous.y - player.y) * 2.5), aim: this.#aim, shot: null };
     }
     if (ball.active && rules.lastTeam !== player.team && player.id === chaser && intercept && this.#missRecovery === 0) {
       // Intercept with the racket beside the body, rather than putting the torso on the ball path.
@@ -52,7 +76,8 @@ export default class AIController extends PlayerController {
         y: MathUtils.clamp(intercept.y * end + 0.16, 0.65, 9.4) * end };
       const distance = MathUtils.distance(player, ball);
       const canReceive = !rules.service || (rules.landed && player.id === rules.receiver);
-      if (!this.#waitingForGlass && canReceive && ball.y * end > 0 && distance < 1.2 && ball.z < 2.8 && ball.z > 0.2 && ball.age > 0.22 && !this.#cooldown) {
+      const response = this.#response;
+      if (!this.#waitingForGlass && canReceive && ball.y * end > 0 && distance < response.reach && ball.z < response.maxHeight && ball.z > response.minHeight && ball.age > response.minAge && !this.#cooldown) {
         // A settled double-glass corner return should not inherit a late-preparation
         // error. Rushed corner contacts keep that risk according to the remaining footwork.
         const preparationError = rules.glassContacts >= 2 ? MathUtils.clamp((MathUtils.distance(player, target) - .45) / .8, 0, 1) : 1;
@@ -61,7 +86,7 @@ export default class AIController extends PlayerController {
           const glassDefense = rules.wallRebound && Math.abs(player.y) > 6 && ball.z < 1.85;
           const defensive = glassDefense || ball.z < 0.65 || (ball.z < 1.9 && (Math.abs(player.y) > 7.5 || this.#random() < 0.18));
           shot = { type: defensive ? 'defense' : 'attack', charge: defensive ? (this.#random() < (glassDefense ? .8 : .5) ? 0.55 : 0.1) : (ball.z > 2.1 && this.#random() < 0.6 ? 0.65 : 0.13) };
-          this.#cooldown = 0.5;
+          this.#cooldown = response.cooldown;
         }
       }
     }
@@ -69,7 +94,8 @@ export default class AIController extends PlayerController {
       (rules.service && (!rules.landed || player.id !== rules.receiver));
     if (!shot && mustYield) target = this.#giveBallSpace(player, ball, target, bounds, end);
     const move = MathUtils.normalize((target.x - player.x) * 2.5, (target.y - player.y) * 2.5);
-    return { move, aim: { x: (this.#random() < 0.5 ? -1 : 1) * (0.55 + this.#random() * 0.4), y: -end * .3 }, shot };
+    this.#movementTarget = target;
+    return { move, aim: this.#aim, shot };
   }
   #givePartnerSpace({ player, partner, rules, phase }, bounds, end) {
     const preparing = partner?.team === player.team && partner.controller.kind === 'human' &&
@@ -118,6 +144,7 @@ export default class AIController extends PlayerController {
   reset() {
     this.#cooldown = 0; this.#missRecovery = 0; this.#racketSide = 0; this.#waitingForGlass = false;
     this.#partnerSpace = null;
+    this.#trackedShot = null; this.#difficulty = null; this.#movementTarget = null;
     this.#servePlacement = this.#random() < .5 ? .15 : .85;
     this.#servePower = this.#random() < .08 ? .8 + this.#random() * .16 : .25 + this.#random() * .35;
     this.#secondServePlacement = .18 + this.#random() * .16;
