@@ -109,14 +109,15 @@ test('AI difficulty does not change human, gamepad or remote shot selection', ()
   }
 });
 
-test('difficulty defaults to Medium, persists valid choices, and remains independent of player assistance', () => {
+test('difficulty defaults to Easy, assistance defaults to maximum, and saved choices stay independent', () => {
   let saved = null; const storage = { getItem: () => saved, setItem: (_key, value) => { saved = value; } };
-  const settings = new Settings(storage); assert.equal(settings.get('aiDifficulty'), 'medium');
+  const settings = new Settings(storage); assert.equal(settings.get('aiDifficulty'), 'easy');
   for (const value of ['easy', 'medium', 'hard']) {
     settings.set('aiDifficulty', value); assert.equal(new Settings(storage).get('aiDifficulty'), value);
-    assert.equal(settings.get('assistance'), 'balanced');
+    assert.equal(settings.get('assistance'), 'relaxed');
   }
   settings.set('aiDifficulty', 'impossible'); assert.equal(settings.get('aiDifficulty'), 'hard');
   settings.set('assistance', 'precise'); assert.equal(settings.get('aiDifficulty'), 'hard');
-  saved = JSON.stringify({ aiDifficulty: true }); assert.equal(new Settings(storage).get('aiDifficulty'), 'medium');
+  assert.equal(new Settings(storage).get('assistance'), 'precise'); assert.equal(new Settings(storage).get('aiDifficulty'), 'hard');
+  saved = JSON.stringify({ aiDifficulty: true }); assert.equal(new Settings(storage).get('aiDifficulty'), 'easy');
 });

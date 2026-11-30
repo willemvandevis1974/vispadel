@@ -67,7 +67,7 @@ test('changing AI difficulty reaches the next real AI contacts without restartin
       session.advance(20);
       assert.ok(contacts.length>before,JSON.stringify({difficulty,snapshot:game.snapshot()}));
       assert.ok(contacts.slice(before).every(contact=>contact.difficulty===difficulty));
-      assert.equal(game.score,score);assert.equal(session.settings.get('assistance'),'balanced');
+      assert.equal(game.score,score);assert.equal(session.settings.get('assistance'),'relaxed');
     }
   }finally{ShotSelector.prototype.choose=choose;game?.dispose();}
 });
@@ -377,7 +377,8 @@ test('two overcharged keyboard serves produce a second serve and then a double f
   assert.equal(points.length,1);assert.equal(points[0].reason,'Double fault');game.dispose();
 });
 test('a keyboard fence serve gives a second chance and an outside-box serve then double faults',()=>{
-  const {game,advance,key}=harness();
+  const {game,settings,advance,key}=harness();
+  settings.set('assistance','balanced'); // This outside-box charge is calibrated for Balanced.
   // Leave receivers stationary so they do not return the ball before it reaches the fence.
   for(const id of [2,3])game.setController(id,new RemoteController());
   game.start();advance(.1);

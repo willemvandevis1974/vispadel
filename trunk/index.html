@@ -61,7 +61,7 @@
         <label><input type="radio" name="mode" value="arcade" checked><span><b>Arcade</b><small>First to 11 points</small></span></label>
         <label><input type="radio" name="mode" value="match"><span><b>Match</b><small>Best of three sets</small></span></label>
       </fieldset>
-      <div class="assistance-row"><label for="welcome-assistance">A little help?</label><select id="welcome-assistance" aria-label="Shot assistance"><option value="relaxed">Relaxed assistance</option><option value="balanced" selected>Balanced assistance</option><option value="precise">Precise · no aim assist</option></select></div>
+      <div class="assistance-row"><label for="welcome-assistance">A little help?</label><select id="welcome-assistance" aria-label="Shot assistance"><option value="relaxed" selected>Relaxed assistance</option><option value="balanced">Balanced assistance</option><option value="precise">Precise · no aim assist</option></select></div>
       <div class="assistance-row side-choice"><label for="welcome-side">Your side</label><select id="welcome-side" aria-label="Your playing side"><option value="right">Right · facing the net</option><option value="left">Left · facing the net</option></select></div>
       <button id="play-button" class="primary-button">Enter the court <span class="play-symbol" aria-hidden="true">▶</span></button>
       <button id="welcome-guide" class="text-button">First time? Learn the strokes <span aria-hidden="true">?</span></button>
@@ -95,10 +95,10 @@
       <div class="dialog-heading"><span class="eyebrow">TAKE A BREATHER</span><button class="close-button" data-close="menu" aria-label="Close menu">×</button></div>
       <h2 id="menu-title">At your own tide.</h2>
       <p class="dialog-intro">Your game is paused. The fish can wait.</p>
-      <label class="setting-label" for="menu-assistance">SHOT ASSISTANCE</label><select id="menu-assistance"><option value="relaxed">Relaxed</option><option value="balanced">Balanced</option><option value="precise">Precise</option></select>
+      <label class="setting-label" for="menu-assistance">SHOT ASSISTANCE</label><select id="menu-assistance"><option value="relaxed" selected>Relaxed</option><option value="balanced">Balanced</option><option value="precise">Precise</option></select>
       <p id="assistance-description" class="setting-description"></p>
-      <label class="setting-label" for="ai-difficulty">AI DIFFICULTY</label><select id="ai-difficulty"><option value="easy">Easy</option><option value="medium" selected>Medium</option><option value="hard">Hard</option></select>
-      <p id="ai-difficulty-description" class="setting-description">Occasional short lobs and loose returns create chances to attack. Applies immediately to all AI fish.</p>
+      <label class="setting-label" for="ai-difficulty">AI DIFFICULTY</label><select id="ai-difficulty"><option value="easy" selected>Easy</option><option value="medium">Medium</option><option value="hard">Hard</option></select>
+      <p id="ai-difficulty-description" class="setting-description">More short lobs and loose returns, with wider placement errors. Applies immediately to all AI fish.</p>
       <label class="setting-label" for="body-hits">BODY-HIT FAULTS</label><select id="body-hits"><option value="on">On · body hits lose the point</option><option value="off" selected>Off · ball passes through fish</option></select>
       <p class="setting-description">Off by default: the ball passes through every fish. Turn on to make body hits lose the point. Applies immediately and is saved.</p>
       <label class="setting-label" for="court-view">COURT VIEW</label><select id="court-view"><option value="ends">Follow changes of ends</option><option value="near">Keep my team near</option></select>

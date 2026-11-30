@@ -1,5 +1,5 @@
 export default class Settings {
-  #values = { mode: 'arcade', assistance: 'balanced', aiDifficulty: 'medium', playerSide: 'right', bodyHits: false, keepNear: false, sound: true, volume: 0.65 };
+  #values = { mode: 'arcade', assistance: 'relaxed', aiDifficulty: 'easy', playerSide: 'right', bodyHits: false, keepNear: false, sound: true, volume: 0.65 };
   #listeners = new Set();
   #storage;
   constructor(storage = globalThis.localStorage) {
