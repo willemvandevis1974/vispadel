@@ -12,7 +12,6 @@ export default class InputManager {
   #onPause;
   #onInterrupt;
   #enabled = false;
-  #stopToAim = false;
   #canPrepare;
   #preparing = false;
   #resetListeners = new Set();
@@ -32,11 +31,6 @@ export default class InputManager {
   }
   set enabled(value) { this.#enabled = value; this.reset(); }
   get enabled() { return this.#enabled; }
-  set stopToAim(value) {
-    if (this.#stopToAim === value) return;
-    this.#stopToAim = value; this.reset();
-  }
-  get stopToAim() { return this.#stopToAim; }
   get preparing() { return this.#preparing && this.#canPrepare(); }
   onReset(listener) { this.#resetListeners.add(listener); return () => this.#resetListeners.delete(listener); }
   get charge() { return Math.max(...Object.values(this.#charges)); }
@@ -56,7 +50,7 @@ export default class InputManager {
     const type = code === 'Space' ? 'space' : code === 'TouchAttack' ? 'attack' :
       code === 'TouchDefense' ? 'defense' : null;
     const wasHeld = type && this.#held(type);
-    if (code === 'Space' && down && !wasHeld && this.#stopToAim && this.#canPrepare()) {
+    if (code === 'Space' && down && !wasHeld && this.#canPrepare()) {
       this.#preparing = true;
     }
     if (down) this.#keys.add(code); else this.#keys.delete(code);

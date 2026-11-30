@@ -65,11 +65,20 @@ test('settings validate persisted values and safely tolerate blocked storage',()
   const settings=new Settings(storage);assert.equal(settings.get('mode'),'arcade');assert.equal(settings.get('assistance'),'precise');assert.equal(settings.get('volume'),.65);
   settings.set('assistance','relaxed');assert.equal(settings.get('assistance'),'relaxed');settings.set('mode','bad');assert.equal(settings.get('mode'),'arcade');
 });
-test('stop-and-aim defaults on, persists its rollback choice and rejects invalid settings',()=>{
+test('body-hit faults default off, persist their toggle and reject invalid settings',()=>{
   let saved=null;
   const storage={getItem:()=>saved,setItem:(_key,value)=>{saved=value;}};
-  const settings=new Settings(storage);assert.equal(settings.get('stopToAim'),true);
-  settings.set('stopToAim',false);assert.equal(new Settings(storage).get('stopToAim'),false);
-  settings.set('stopToAim','true');assert.equal(settings.get('stopToAim'),false);
-  settings.set('stopToAim',true);assert.equal(new Settings(storage).get('stopToAim'),true);
+  const settings=new Settings(storage);assert.equal(settings.get('bodyHits'),false);
+  settings.set('bodyHits',false);assert.equal(new Settings(storage).get('bodyHits'),false);
+  settings.set('bodyHits','true');assert.equal(settings.get('bodyHits'),false);
+  settings.set('bodyHits',true);assert.equal(new Settings(storage).get('bodyHits'),true);
+});
+test('retired movement and camera preferences are ignored when loading and saving',()=>{
+  let saved=JSON.stringify({stopToAim:false,camera:'fixed',bodyHits:false,keepNear:true});
+  const storage={getItem:()=>saved,setItem:(_key,value)=>{saved=value;}};
+  const settings=new Settings(storage);
+  assert.equal(settings.get('stopToAim'),undefined);assert.equal(settings.get('camera'),undefined);
+  assert.equal(settings.get('bodyHits'),false);assert.equal(settings.get('keepNear'),true);
+  settings.set('stopToAim',false);settings.set('camera','fixed');settings.set('volume',.5);
+  assert.ok(!('stopToAim' in JSON.parse(saved)));assert.ok(!('camera' in JSON.parse(saved)));
 });

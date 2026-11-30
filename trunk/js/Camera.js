@@ -18,7 +18,7 @@ export default class Camera {
   constructor(view = new CourtView()) { this.#view = view; }
   get viewSign() { return this.#view.sign; }
   resize(width, height) { this.#width = width; this.#height = height; }
-  update(ball, dt, landing, follow = true) {
+  update(ball, dt, landing) {
     ball = { ...this.#view.vector(ball), z: ball.z };
     this.#landing = MathUtils.damp(this.#landing, landing ? 1 : 0, 3.5, dt);
     const layout = GameLayout.measure(this.#width, this.#height);
@@ -27,7 +27,7 @@ export default class Camera {
       height: layout.viewport.height };
     this.#center.x = (area.x + area.width / 2) / this.#width;
     this.#center.y = (area.y + area.height / 2) / this.#height;
-    const weight = follow && !landing ? 1 : 0;
+    const weight = landing ? 0 : 1;
     this.#focus.x = MathUtils.damp(this.#focus.x, MathUtils.clamp(ball.x, -5, 5) * 0.10 * weight, 2, dt);
     this.#focus.y = MathUtils.damp(this.#focus.y, MathUtils.clamp(ball.y, -10, 10) * 0.035 * weight, 2, dt);
     this.#focus.z = MathUtils.damp(this.#focus.z, Math.min(ball.z, 5) * 0.045 * weight, 2, dt);

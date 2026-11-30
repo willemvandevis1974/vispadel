@@ -45,7 +45,6 @@ export default class Game {
     this.#renderer = new Renderer(canvas, this.#camera, this.#particles);
     this.#audio = new AudioManager(settings);
     this.#input = new InputManager(() => this.togglePause(), () => this.pause(), () => this.#phase === 'rally', this.#view);
-    this.#input.stopToAim = settings.get('stopToAim');
     this.#shots = new ShotSelector();
     this.#physics = new PhysicsWorld(this.#court, (type, position) => this.#effect(type, position));
     const fish = [ ['pip',0,1], ['coral',0,-1], ['finn',1,1], ['pearl',1,-1] ];
@@ -58,9 +57,6 @@ export default class Game {
     this.#applyPlayingSides();
     settings.onChange(key => {
       if (key === 'keepNear') { this.#syncView(); this.#emit('tick'); }
-      if (key === 'stopToAim') {
-        this.#input.stopToAim = settings.get('stopToAim');
-      }
       if (key === 'playerSide' && this.#phase === 'ready') {
         this.#applyPlayingSides(); this.#positionPlayers(); this.#emit('tick');
       }
@@ -191,9 +187,11 @@ export default class Game {
     for (const player of this.#players) {
       const plan = this.#plans.get(player.team);
       player.update({ player, ball: this.#ball, rules: this.#rules, end: this.#score.end(player.team),
+        partner: this.#players.find(other => other.team === player.team && other.id !== player.id),
         phase: this.#phase, server: this.#score.server, serveAge: this.#serveAge, serveAttempt: this.#serveAttempt, viewSign: this.#view.sign,
         servePlacement: this.#servePlanner.placement,
         chaser: plan?.chaser, intercept: plan?.intercept, waitForBackGlass: plan?.waitForBackGlass }, dt, player.controller.kind === 'ai' ? 'balanced' : this.#settings.get('assistance'));
+      if (player.controller.yieldingToPartner) player.cancelShot();
     }
     if (this.#phase === 'serve') { this.#serve(dt); return; }
     for (const player of this.#players) this.#tryHit(player);
@@ -205,7 +203,7 @@ export default class Game {
     for (const player of this.#players) this.#tryHit(player);
     if (this.#phase !== 'rally') return;
     // A body touch is not a legal return. Racket contacts were resolved first.
-    if (this.#ball.age > .22) {
+    if (this.#settings.get('bodyHits') && this.#ball.age > .22) {
       const touched = this.#players.find(player => this.#bodyCollider.touches(player, this.#ball));
       if (touched) this.#resolve(this.#rules.body(touched));
     }

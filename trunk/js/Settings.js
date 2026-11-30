@@ -1,5 +1,5 @@
 export default class Settings {
-  #values = { mode: 'arcade', assistance: 'balanced', playerSide: 'right', stopToAim: true, keepNear: false, sound: true, camera: 'follow', volume: 0.65 };
+  #values = { mode: 'arcade', assistance: 'balanced', playerSide: 'right', bodyHits: false, keepNear: false, sound: true, volume: 0.65 };
   #listeners = new Set();
   #storage;
   constructor(storage = globalThis.localStorage) {
@@ -19,8 +19,8 @@ export default class Settings {
   onChange(listener) { this.#listeners.add(listener); return () => this.#listeners.delete(listener); }
   #valid(key, value) {
     return ({ mode: ['arcade', 'match'], assistance: ['precise', 'balanced', 'relaxed'],
-      camera: ['follow', 'fixed'], playerSide: ['left', 'right'] }[key]?.includes(value)) ||
-      (['sound', 'stopToAim', 'keepNear'].includes(key) && typeof value === 'boolean') ||
+      playerSide: ['left', 'right'] }[key]?.includes(value)) ||
+      (['sound', 'bodyHits', 'keepNear'].includes(key) && typeof value === 'boolean') ||
       (key === 'volume' && Number.isFinite(value) && value >= 0 && value <= 1);
   }
 }

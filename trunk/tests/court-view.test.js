@@ -16,11 +16,11 @@ test('keeping the team near is optional, persists, and rejects invalid stored ch
 });
 
 test('the reversed camera projects a mirrored court identically and puts the far-end team near',()=>{
-  for(const [width,height] of [[1440,768],[430,932],[844,390]])for(const follow of [false,true]){
+  for(const [width,height] of [[1440,768],[430,932],[844,390]]){
     const view=new CourtView();view.update(true,1);
     const normal=new Camera(),reversed=new Camera(view);
     normal.resize(width,height);reversed.resize(width,height);
-    normal.update({x:2,y:-6,z:3},10,false,follow);reversed.update({x:-2,y:6,z:3},10,false,follow);
+    normal.update({x:2,y:-6,z:3},10,false);reversed.update({x:-2,y:6,z:3},10,false);
     for(const x of [-5,0,5])for(const y of [-10,0,10])for(const z of [0,2,4]){
       const a=normal.project(x,y,z),b=reversed.project(-x,-y,z);
       assert.ok(Math.abs(a.x-b.x)<1e-7&&Math.abs(a.y-b.y)<1e-7&&Math.abs(a.scale-b.scale)<1e-7);
@@ -34,7 +34,7 @@ test('the reversed camera projects a mirrored court identically and puts the far
 test('keyboard and touch directions follow the view while Space remains relative to the net',()=>{
   globalThis.window=new EventTarget();globalThis.document=new EventTarget();
   const view=new CourtView();view.update(true,1);
-  const input=new InputManager(()=>{},()=>{},()=>true,view);input.enabled=true;input.stopToAim=true;
+  const input=new InputManager(()=>{},()=>{},()=>true,view);input.enabled=true;
   const key=(type,code)=>{const event=new Event(type,{cancelable:true});Object.defineProperty(event,'code',{value:code});window.dispatchEvent(event);};
   key('keydown','ArrowUp');key('keydown','ArrowRight');
   const move=input.poll(.1,1).move;assert.ok(move.x<-.7&&move.y<-.7);

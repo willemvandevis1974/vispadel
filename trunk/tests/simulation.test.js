@@ -142,10 +142,10 @@ test('AI partners keep their lane and servers recover after alternating service 
   assert.ok(recovered.size>=2);game.dispose();
 });
 test('backward Space produces a powered own-glass return in the running game',()=>{
-  const {game,settings,advance,key}=harness();settings.set('stopToAim',false);game.start();
+  const {game,advance,key}=harness();game.start();
   key('keydown','Space');advance(.05);key('keyup','Space');advance(.85);
   assert.equal(game.phase,'rally');
-  game.players[0].place(0,-8.2);
+  game.players[0].place(0,-9);
   key('keydown','KeyS');key('keydown','Space');advance(.8);
   game.rules.beginServe({id:2,team:1},-2.5,0);game.rules.floor(.72,-6);
   game.ball.place(.72,-9.4,.6);game.ball.launch({x:0,y:0,z:3});
@@ -163,11 +163,11 @@ test('backward Space produces a powered own-glass return in the running game',()
   assert.ok(wallShot,JSON.stringify(game.snapshot()));assert.ok(glass);assert.ok(crossed,JSON.stringify(game.snapshot()));game.dispose();
 });
 test('directional Space produces the selected strokes through the real game loop at both ends',()=>{
-  for(const stopToAim of [false,true])for(const end of [-1,1])for(const [direction,name,family] of [
+  for(const end of [-1,1])for(const [direction,name,family] of [
     [0,'Bandeja','neutral'],[-end,'Smash','attack'],
     [end,'Lob','defense']
   ]){
-    const {game,settings,advance,key}=harness();settings.set('stopToAim',stopToAim);game.start();
+    const {game,advance,key}=harness();game.start();
     key('keydown','Space');advance(.05);key('keyup','Space');advance(.85);assert.equal(game.phase,'rally');
     game.ball.stop();
     if(end===1)for(let i=0;i<6;i++)game.score.award(i%2);
@@ -176,8 +176,7 @@ test('directional Space produces the selected strokes through the real game loop
     const player=game.players[0],before=player.y;
     const arrow=direction>0?'ArrowUp':'ArrowDown';
     if(direction)key('keydown',arrow);key('keydown','Space');advance(.6);
-    if(stopToAim)assert.equal(player.y,before,'Space preparation must freeze movement.');
-    else if(direction)assert.ok((player.y-before)*direction>1,'Move while charging must keep movement active.');
+    assert.equal(player.y,before,'Space preparation must freeze movement.');
     game.rules.beginServe({id:2,team:1},-2.5,0);game.rules.floor(.72,end*5);
     game.ball.place(player.x+.72,player.y,2.5);game.ball.launch({x:0,y:0,z:0});
     let hit=null;game.on('hit',shot=>{if(shot.playerId===0)hit=shot;});
@@ -207,6 +206,31 @@ test('Space stops existing momentum immediately and forward aim smashes from tha
   assert.equal(hit?.name,'Smash',JSON.stringify(game.snapshot()));
   assert.ok(player.y>planted.y,'Movement resumes after contact.');game.dispose();
 });
+test('holding Space makes a touching AI partner step aside and leaves the release to the human',()=>{
+  for(const end of [-1,1])for(const lane of [-1,1]){
+    const {game,settings,advance,key}=harness();settings.set('playerSide',lane===1?'right':'left');game.start();
+    key('keydown','Space');advance(.05);key('keyup','Space');advance(.85);
+    assert.equal(game.phase,'rally');game.ball.stop();
+    if(end===1)for(let i=0;i<6;i++)game.score.award(i%2);
+    const [player,partner]=game.players,x=-end*partner.lane*2.35;
+    player.place(x,end*6.5);partner.place(x,end*6.5);
+    game.rules.beginServe({id:2,team:1},-x,0);game.rules.floor(x,end*6.5);
+    // Leave an old buffered AI swing to check that giving way also cancels it.
+    game.ball.place(x+.72,end*6.5,2.5);game.ball.launch({x:0,y:0,z:0});game.ball.advance(game.ball.position,game.ball.velocity,.4);
+    partner.update({player:partner,end,ball:game.ball,rules:{lastTeam:1},phase:'rally',chaser:1,intercept:game.ball.position},1/120,'balanced');
+    assert.ok(partner.pending);game.ball.stop();
+    key('keydown','Space');advance(.8);
+    assert.equal(partner.controller.yieldingToPartner,true);assert.equal(partner.pending,null);
+    assert.equal(player.x,x);assert.equal(player.y,end*6.5);
+    assert.ok(Math.hypot(partner.x-player.x,partner.y-player.y)>1.4);
+    game.ball.place(x+.72,end*6.5,2.5);game.ball.launch({x:0,y:0,z:0});game.ball.advance(game.ball.position,game.ball.velocity,.3);
+    const hits=[];game.on('hit',shot=>hits.push(shot.playerId));
+    key('keyup','Space');advance(.1);
+    assert.deepEqual(hits,[0]);assert.equal(partner.pending,null);
+    game.dispose();
+  }
+});
+
 test('prepared shots keep the player still through buffering and release movement after contact or a miss',()=>{
   for(const hit of [false,true]){
     const {game,advance,key}=harness();game.start();
@@ -227,15 +251,14 @@ test('prepared shots keep the player still through buffering and release movemen
     game.dispose();
   }
 });
-test('pausing, focus loss and control rollback cancel buffered preparation without a later ghost hit',()=>{
-  for(const cancel of ['pause','toggle','blur']){
+test('pausing and focus loss cancel buffered preparation without a later ghost hit',()=>{
+  for(const cancel of ['pause','blur']){
     const {game,settings,advance,key}=harness();game.start();
     key('keydown','Space');advance(.05);key('keyup','Space');advance(.85);game.ball.stop();
     key('keydown','Space');key('keydown','KeyW');advance(.5);key('keyup','Space');advance(.05);
     assert.equal(game.players[0].pending?.planted,true);
     if(cancel==='pause'){game.pause();game.resume();}
-    else if(cancel==='blur')window.dispatchEvent(new Event('blur'));
-    else settings.set('stopToAim',false);
+    else window.dispatchEvent(new Event('blur'));
     assert.equal(game.players[0].pending,null);assert.equal(game.input.preparing,false);
     key('keydown','KeyD');const x=game.players[0].x;advance(.2);
     assert.ok(game.players[0].x>x);assert.equal(game.players[0].pending,null);game.dispose();
@@ -338,8 +361,8 @@ test('a keyboard fence serve gives a second chance and an outside-box serve then
   assert.equal(points.length,1);assert.equal(points[0].reason,'Double fault');game.dispose();
 });
 test('the enlarged paddle catches an incoming edge ball during the physics step and protects a close torso swing',()=>{
-  for(const distance of [1.44,.1]){
-    const {game,advance}=harness();
+  for(const bodyHits of [false,true])for(const distance of [1.44,.1]){
+    const {game,settings,advance}=harness();settings.set('bodyHits',bodyHits);
     for(const player of game.players)game.setController(player.id,new RemoteController());
     game.start();
     const controller=game.players[0].controller;
@@ -360,7 +383,7 @@ test('the enlarged paddle catches an incoming edge ball during the physics step 
 });
 test('direct player body hits still lose the point while glancing fin-edge passes stay live',()=>{
   for(const [distance,bodyFault] of [[.1,true],[.21,false]]){
-    const {game,advance,key}=harness();game.start();
+    const {game,settings,advance,key}=harness();settings.set('bodyHits',true);game.start();
     key('keydown','Space');advance(.05);key('keyup','Space');advance(.85);
     game.players[0].place(0,-7);
     game.rules.beginServe({id:2,team:1},-2.5,0);game.rules.floor(2,-5);
@@ -368,6 +391,30 @@ test('direct player body hits still lose the point while glancing fin-edge passe
     advance(.3);
     if(bodyFault){assert.equal(game.message?.detail,'Ball touched a fish');assert.deepEqual(game.score.points,[0,1]);}
     else{assert.equal(game.phase,'rally');assert.deepEqual(game.score.points,[0,0]);}
+    game.dispose();
+  }
+});
+test('body-hit faults can be disabled and restored immediately for every fish at both ends',()=>{
+  for(const end of [-1,1])for(const id of [0,1,2,3]){
+    const {game,settings,advance,key}=harness();game.start();
+    key('keydown','Space');advance(.05);key('keyup','Space');advance(.85);
+    if(end===1)for(let i=0;i<6;i++)game.score.award(i%2);
+    for(const player of game.players){
+      game.setController(player.id,new RemoteController());
+      player.place(player.lane*2.35,game.score.end(player.team)*9);
+    }
+    const player=game.players[id],playerEnd=game.score.end(player.team);
+    const before=[...game.score.points];
+    player.place(0,playerEnd*6);
+    const server=game.players.find(other=>other.team!==player.team);
+    game.rules.beginServe(server,-2.5,id);game.rules.floor(.1,playerEnd*6);
+    game.ball.place(.1,playerEnd*6,.9);game.ball.launch({x:0,y:0,z:0});
+    game.ball.advance(game.ball.position,game.ball.velocity,.3);
+    settings.set('bodyHits',false);advance(.05);
+    assert.equal(game.phase,'rally');assert.deepEqual(game.score.points,before);assert.equal(game.rules.result,null);
+    settings.set('bodyHits',true);advance(.05);
+    assert.equal(game.phase,'point');assert.equal(game.message?.detail,'Ball touched a fish');
+    assert.equal(game.score.points[1-player.team],before[1-player.team]+1);
     game.dispose();
   }
 });

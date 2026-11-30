@@ -17,11 +17,11 @@ test('hit commands are emitted on release with measured charge and are consumed 
   key('keyup','Space');const command=input.poll(1/120);assert.equal(command.shot.type,'neutral');assert.ok(Math.abs(command.shot.charge-.5)<1e-8);
   assert.equal(input.poll(1/120).shot,null);input.dispose();
 });
-test('Space direction chooses intent relative to the net at both ends while keeping movement active',()=>{
+test('Space direction chooses intent relative to the net at both ends while stopping movement',()=>{
   for(const end of [-1,1])for(const [keyName,y] of [['ArrowUp',1],['ArrowDown',-1],['KeyW',1],['KeyS',-1],['ArrowLeft',0],[null,0]]){
     const {input,key}=inputHarness();if(keyName)key('keydown',keyName);key('keydown','Space');
     const held=input.poll(.5,end),expected=y===0?'neutral':y*end>0?'defense':'attack';
-    assert.equal(input.preview(end).type,expected);assert.equal(held.move.y,y);
+    assert.equal(input.preview(end).type,expected);assert.deepEqual(held.move,{x:0,y:0});
     key('keyup','Space');assert.equal(input.poll(.01,end).shot.type,expected);input.dispose();
   }
 });
@@ -33,11 +33,11 @@ test('Space uses release-time direction and aim rather than the direction when c
   key('keyup','Space');key('keyup','ArrowUp');key('keyup','ArrowRight');key('keydown','ArrowDown');
   const command=input.poll(.01);
   assert.equal(command.shot.type,'attack');assert.ok(command.shot.aim.x>.7&&command.shot.aim.y>.7);
-  assert.equal(command.move.y,-1);assert.equal(command.shot.charge,.6);input.dispose();
+  assert.deepEqual(command.move,{x:0,y:0});assert.equal(input.poll(.01).move.y,-1);assert.equal(command.shot.charge,.6);input.dispose();
 });
 test('Shift cannot charge, swing or override a directional Space shot',()=>{
-  for(const code of ['ShiftLeft','ShiftRight'])for(const stopToAim of [false,true]){
-    const {input,key}=inputHarness();input.stopToAim=stopToAim;
+  for(const code of ['ShiftLeft','ShiftRight']){
+    const {input,key}=inputHarness();
     key('keydown',code);input.poll(.5);assert.equal(input.charge,0);assert.equal(input.preview(),null);
     key('keyup',code);assert.equal(input.poll(.01).shot,null);
     key('keydown','Space');key('keydown','ArrowUp');input.poll(.6);
@@ -48,7 +48,7 @@ test('Shift cannot charge, swing or override a directional Space shot',()=>{
   }
 });
 test('touch attack and defense remain explicit buttons independent of movement',()=>{
-  const {input}=inputHarness();input.stopToAim=true;
+  const {input}=inputHarness();
   const target=()=>Object.assign(new EventTarget(),{setPointerCapture(){},getBoundingClientRect:()=>({left:0,top:0,width:100,height:100}),style:{setProperty(){}}});
   const stick=target(),attack=target(),defense=target();input.bindTouch(stick,{attack,defense});
   for(const [button,type] of [[attack,'attack'],[defense,'defense']]){
@@ -59,7 +59,7 @@ test('touch attack and defense remain explicit buttons independent of movement',
   assert.equal(input.poll(.01).shot,null);assert.equal(input.preview(),null);input.dispose();
 });
 test('stop-and-aim uses already-held direction keys immediately and freezes through the release command',()=>{
-  const {input,key}=inputHarness();input.stopToAim=true;
+  const {input,key}=inputHarness();
   key('keydown','KeyW');assert.equal(input.poll(.1).move.y,1);
   key('keydown','Space');input.poll(.5);
   assert.equal(input.preparing,true);assert.equal(input.preview().type,'attack');
@@ -76,7 +76,7 @@ test('stop-and-aim uses already-held direction keys immediately and freezes thro
 });
 test('stop-and-aim directions select attack, defense and neutral at both ends without movement',()=>{
   for(const end of [-1,1])for(const [direction,y] of [['KeyW',1],['KeyS',-1],['KeyA',0],[null,0]]){
-    const {input,key}=inputHarness();input.stopToAim=true;key('keydown','Space');
+    const {input,key}=inputHarness();key('keydown','Space');
     if(direction)key('keydown',direction);
     const held=input.poll(.6,end),type=y===0?'neutral':y*end>0?'defense':'attack';
     assert.deepEqual(held.move,{x:0,y:0});assert.equal(input.preview(end).type,type);
@@ -86,7 +86,7 @@ test('stop-and-aim directions select attack, defense and neutral at both ends wi
 test('held vertical directions always select attack or defense with either diagonal and either key order',()=>{
   for(const end of [-1,1])for(const vertical of ['ArrowUp','ArrowDown','KeyW','KeyS'])
   for(const horizontal of [null,'ArrowLeft','ArrowRight','KeyA','KeyD'])for(const beforeSpace of [false,true]){
-    const {input,key}=inputHarness();input.stopToAim=true;
+    const {input,key}=inputHarness();
     if(beforeSpace){key('keydown',vertical);if(horizontal)key('keydown',horizontal);}
     key('keydown','Space');
     if(!beforeSpace){key('keydown',vertical);if(horizontal)key('keydown',horizontal);}
@@ -97,12 +97,11 @@ test('held vertical directions always select attack or defense with either diago
     assert.equal(shot.type,type);assert.ok(shot.aim.y*y>0);input.dispose();
   }
 });
-test('focus loss and changing Space controls cancel preparation without releasing a shot',()=>{
-  for(const cancel of ['blur','toggle','reset']){
-    const {input,key}=inputHarness();input.stopToAim=true;
+test('focus loss and reset cancel preparation without releasing a shot',()=>{
+  for(const cancel of ['blur','reset']){
+    const {input,key}=inputHarness();
     key('keydown','Space');key('keydown','KeyW');input.poll(.6);
     if(cancel==='blur')window.dispatchEvent(new Event('blur'));
-    else if(cancel==='toggle')input.stopToAim=false;
     else input.reset();
     assert.equal(input.preparing,false);assert.equal(input.preview(),null);
     key('keyup','Space');assert.equal(input.poll(.01).shot,null);
@@ -111,7 +110,7 @@ test('focus loss and changing Space controls cancel preparation without releasin
 });
 test('stop-and-aim leaves serve placement active',()=>{
   globalThis.window=new EventTarget();globalThis.document=new EventTarget();
-  const input=new InputManager(()=>{},()=>{},()=>false);input.enabled=true;input.stopToAim=true;
+  const input=new InputManager(()=>{},()=>{},()=>false);input.enabled=true;
   const key=(type,code)=>{const event=new Event(type,{cancelable:true});Object.defineProperty(event,'code',{value:code});window.dispatchEvent(event);};
   key('keydown','KeyD');key('keydown','Space');assert.equal(input.poll(.5).move.x,1);
   assert.equal(input.preparing,false);key('keyup','Space');assert.equal(input.poll(.01).shot.type,'neutral');
@@ -149,14 +148,14 @@ test('camera keeps all enclosure corners in frame across desktop, portrait, land
 });
 
 test('playing camera fills the available height and keeps the enclosure clear of the side information',()=>{
-  for(const [width,height] of [[1920,1080],[1440,768],[1024,768],[844,390]])for(const follow of [false,true]){
+  for(const [width,height] of [[1920,1080],[1440,768],[1024,768],[844,390]]){
     const camera=new Camera();camera.resize(width,height);
-    camera.update({x:4,y:9,z:5},10,false,follow);
+    camera.update({x:4,y:9,z:5},10,false);
     const {viewport:area}=GameLayout.measure(width,height),points=[];
     for(const x of [-5.6,5.6])for(const y of [-10.6,10.6])for(const z of [0,4.2]){
       const p=camera.project(x,y,z);points.push(p);
       assert.ok(p.x>=area.x-.1&&p.x<=area.x+area.width+.1&&p.y>=area.y-.1&&p.y<=area.y+area.height+.1,
-        JSON.stringify({width,height,follow,p,area}));
+        JSON.stringify({width,height,p,area}));
     }
     if(width===1440)assert.ok(Math.max(...points.map(p=>p.y))-Math.min(...points.map(p=>p.y))>height*.92);
   }

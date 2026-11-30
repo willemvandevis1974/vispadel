@@ -46,7 +46,7 @@ export default class Renderer {
     this.#time += dt;
     const ctx = this.#ctx, w = this.#width, h = this.#height;
     const landing = game.phase === 'ready';
-    this.#camera.update(game.ball, dt, landing, game.settings.get('camera') === 'follow');
+    this.#camera.update(game.ball, dt, landing);
     this.#particles.update(dt);
     this.#ballRenderer.update(game.ball, dt);
     ctx.setTransform(this.#dpr, 0, 0, this.#dpr, 0, 0);
@@ -209,7 +209,7 @@ export default class Renderer {
     ctx.restore();
   }
   #shotAim(ctx, game) {
-    if (game.phase !== 'rally' || !game.input.stopToAim) return;
+    if (game.phase !== 'rally') return;
     const player = game.players.find(player => player.controller.kind === 'human');
     if (!player) return;
     const pending = player.pending;

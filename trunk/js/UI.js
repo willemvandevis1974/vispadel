@@ -64,9 +64,8 @@ export default class UI {
     this.#get('menu-mode').addEventListener('change', event => this.#settings.set('mode', event.target.value));
     for (const id of ['welcome-side', 'menu-side']) this.#get(id).addEventListener('change', event => this.#settings.set('playerSide', event.target.value));
     for (const id of ['welcome-assistance','menu-assistance']) this.#get(id).addEventListener('change', event => this.#settings.set('assistance', event.target.value));
-    this.#get('camera-setting').addEventListener('change', event => this.#settings.set('camera', event.target.value));
+    this.#get('body-hits').addEventListener('change', event => this.#settings.set('bodyHits', event.target.value === 'on'));
     this.#get('court-view').addEventListener('change', event => this.#settings.set('keepNear', event.target.value === 'near'));
-    this.#get('shot-controls').addEventListener('change', event => this.#settings.set('stopToAim', event.target.value === 'stop'));
     this.#get('volume-setting').addEventListener('input', event => {
       this.#settings.set('volume', Number(event.target.value) / 100);
       if (Number(event.target.value) > 0) this.#settings.set('sound', true);
@@ -126,15 +125,14 @@ export default class UI {
     const assistance = this.#settings.get('assistance');
     for (const id of ['welcome-assistance','menu-assistance']) this.#get(id).value = assistance;
     document.querySelectorAll('input[name="mode"]').forEach(input => input.checked = input.value === this.#settings.get('mode'));
-    this.#get('menu-mode').value = this.#settings.get('mode'); this.#get('camera-setting').value = this.#settings.get('camera');
+    this.#get('menu-mode').value = this.#settings.get('mode');
     this.#get('court-view').value = this.#settings.get('keepNear') ? 'near' : 'ends';
-    const stopToAim = this.#settings.get('stopToAim');
-    this.#get('shot-controls').value = stopToAim ? 'stop' : 'move';
-    this.#text('shot-controls-description', stopToAim ? 'Space stops your fish. Then use directions to choose the hit and release Space to swing.' : 'Movement continues while charging. Your direction when Space is released chooses the hit.');
-    this.#text('guide-movement', stopToAim ? 'Move into position first. Space stops you; directions then aim the shot. Toward and away are relative to the net, even after changing ends.' : 'Movement stays active while charging. Left/right aims across the court. Toward and away are relative to the net, even after changing ends.');
-    this.#text('guide-space', stopToAim ? 'Press to stop and prepare your shot. Hold toward the net for attack, away for defense, or neither for neutral, including directions already held. Left/right aims across the court. Release Space to swing.' : 'Release while moving toward the net to attack, away to defend, or neither for neutral. Sideways alone is neutral. Hold for power; watch the intention preview while charging.');
+    const bodyHits = this.#settings.get('bodyHits');
+    this.#get('body-hits').value = bodyHits ? 'on' : 'off';
+    this.#text('guide-body-hits', bodyHits ? 'Fin and tail-edge passes are forgiving, but a direct body hit still loses the point.' : 'Body-hit faults are off: the ball passes through every fish. Racket contacts still count.');
+    this.#text('guide-body-rule', bodyHits ? 'A body touch loses the point.' : 'Body touches are ignored while body-hit faults are off.');
     const endDirections = this.#settings.get('keepNear') ? 'Keep my team near is on: Up/W stays toward the net and Down/S stays away from it after changes of ends.' : 'Up/W is toward the net from the starting end. These directions reverse after changing ends.';
-    this.#text('guide-shot-preparation', stopToAim ? `${endDirections} Aim toward the net to attack and away to defend, including diagonals and keys already held when Space is pressed. Sideways alone or no direction selects neutral. Hold Space for power; watch the arrow and colored charge ring. A high ball with a forward aim and a hold over 0.42 seconds becomes a smash. Movement resumes after contact or a missed swing.` : `${endDirections} The direction at the instant you release Space selects the shot. To retreat into position and then play a bandeja, release the forward/back movement key before releasing Space. A longer neutral hold adds controlled pace without turning the shot into a smash or lob.`);
+    this.#text('guide-shot-preparation', `${endDirections} Aim toward the net to attack and away to defend, including diagonals and keys already held when Space is pressed. Sideways alone or no direction selects neutral. Hold Space for power; watch the arrow and colored charge ring. A high ball with a forward aim and a hold over 0.42 seconds becomes a smash. Movement resumes after contact or a missed swing.`);
     for (const id of ['welcome-side', 'menu-side']) this.#get(id).value = this.#settings.get('playerSide');
     this.#get('volume-setting').value = this.#settings.get('volume') * 100;
     this.#text('assistance-description', this.#description[assistance]);
@@ -151,8 +149,7 @@ export default class UI {
     const players = game.players;
     this.#text('guide-player-name', `${players[0].name}, the orange fish`);
     this.#text('guide-partner-name', `${players[1].name}, the gold fish,`);
-    const stopToAim = this.#settings.get('stopToAim');
-    this.#get('court').setAttribute('aria-label', `Underwater padel court. You are ${players[0].name}, the orange fish with the lime ring. Move with WASD or arrows. ${stopToAim ? 'Press Space to stop, then aim toward the net to attack, away to defend, or neither for neutral. Release Space to swing.' : 'Release Space with movement toward the net to attack, away to defend, or neither for neutral.'}`);
+    this.#get('court').setAttribute('aria-label', `Underwater padel court. You are ${players[0].name}, the orange fish with the lime ring. Move with WASD or arrows. Press Space to stop, then aim toward the net to attack, away to defend, or neither for neutral. Release Space to swing.`);
     document.body.classList.toggle('welcoming', ready);
     this.#show('welcome', ready); this.#show('court-label', ready); this.#show('landing-note', ready);
     this.#show('control-dock', !ready && !finished); this.#show('touch-controls', !ready && !finished);
@@ -191,13 +188,13 @@ export default class UI {
       this.#text('hint-detail', human ? 'LEFT/RIGHT aim · Toward net: flat · Away: high · Hold SPACE, release to serve' : `${game.players[game.rules.receiver].name} receives · Get ready`);
     } else if (showRallyTip) {
       this.#text('hint-main', game.rules.lastTeam === 0 ? 'Move up together. Read the return.' : 'Get beside the ball. Release to swing.');
-      this.#text('hint-detail', stopToAim ? 'SPACE to stop · Then aim: toward net = attack, away = defense · Release to swing' : 'SPACE: toward net = attack · away = defense · neither = neutral');
+      this.#text('hint-detail', 'SPACE to stop · Then aim: toward net = attack, away = defense · Release to swing');
     }
     const human = game.players.find(player => player.controller.kind === 'human');
     const end = human ? score.end(human.team) : -1;
     const screenEnd = end * game.viewSign;
     this.#text('direction-help', serving ? `${screenEnd === -1 ? '↑/W flat · ↓/S high' : '↓/S flat · ↑/W high'}\n←/→ aim · hold for power` :
-      `${stopToAim ? 'SPACE stops · then aim\n' : ''}${screenEnd === -1 ? '↑/W attack · ↓/S defend' : '↓/S attack · ↑/W defend'}\nNeither: neutral · hold for power`);
+      `SPACE stops · then aim\n${screenEnd === -1 ? '↑/W attack · ↓/S defend' : '↓/S attack · ↑/W defend'}\nNeither: neutral · hold for power`);
     const charge = ChargeIndicator.state(game), status = this.#get('shot-charge-status');
     status.hidden = !charge;
     status.setAttribute('aria-label', charge?.label ?? 'Shot charge');

@@ -38,15 +38,18 @@ try {
   check('Canvas painted',illuminated>pixels.length/128*.8);
   if(parameters.get('scene')==='layout') {
     report.layouts=[];
-    for(const [width,height] of [[1440,900],[1440,817],[1440,768],[1366,700],[1024,768],[800,700],[430,932],[375,667],[844,390]]) {
+    for(const [width,height] of [[1920,1080],[1440,900],[1440,817],[1440,768],[1366,700],[1024,768],[800,700],[430,932],[375,667],[375,568],[320,480],[1440,600],[1024,600],[844,390],[667,375]]) {
       frame.style.width=`${width}px`;frame.style.height=`${height}px`;await wait(20);
       const welcome=d.querySelector('#welcome');welcome.scrollTop=0;
-      if(width<900||height<740)d.querySelector('#welcome-guide').scrollIntoView({block:'nearest'});
       const button=d.querySelector('#play-button'),rect=button.getBoundingClientRect();
       const guide=d.querySelector('#welcome-guide').getBoundingClientRect(),bottom=d.querySelector('.bottom-bar').getBoundingClientRect();
       const target=d.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2);
       check(`Enter button clickable at ${width}x${height}`,Boolean(target&&button.contains(target)));
       check(`Welcome controls clear footer at ${width}x${height}`,guide.bottom+12<=bottom.top);
+      const panel=welcome.getBoundingClientRect(),help=d.querySelector('#welcome-guide');
+      const helpTarget=d.elementFromPoint(guide.x+guide.width/2,guide.y+guide.height/2);
+      check(`Help fully visible without scrolling at ${width}x${height}`,guide.top>=panel.top&&guide.bottom<=panel.bottom+1&&Boolean(helpTarget&&help.contains(helpTarget)));
+      check(`Welcome fits without scrolling at ${width}x${height}`,welcome.scrollHeight<=welcome.clientHeight+1);
       report.layouts.push({width,height,buttonBottom:rect.bottom,guideBottom:guide.bottom,footerTop:bottom.top,scroll:welcome.scrollTop,hit:target?.id||target?.className});
     }
   }
@@ -102,7 +105,6 @@ try {
     w.dispatchEvent(new w.KeyboardEvent('keyup',{code:'KeyA',bubbles:true}));
     check('Keyboard movement moves fish',game.players[0].x<before-.3);
     if(parameters.get('scene')==='controls') {
-      w.deepCourt.settings.set('stopToAim',true);
       const key=(type,code)=>w.dispatchEvent(new w.KeyboardEvent(type,{code,bubbles:true}));
       const label=()=>d.querySelector('#shot-charge-status').getAttribute('aria-label');
       game.ball.place(0,0,4);
@@ -131,11 +133,12 @@ try {
       check('Guide explains direction, neutral holds, and the wall-return gesture',d.querySelector('.guide-controls').textContent.includes('relative to the net')&&d.querySelector('.stroke-table').textContent.includes('0.65 seconds'));
     }
     game.pause();check('Pause opens menu',d.querySelector('#menu-dialog').open);
-    const controls=d.querySelector('#shot-controls');controls.value='move';controls.dispatchEvent(new w.Event('change'));
-    check('Space controls offer immediate rollback',!game.input.stopToAim&&!w.deepCourt.settings.get('stopToAim')&&d.querySelector('#guide-movement').textContent.includes('Movement stays active'));
-    check('Space controls persist',JSON.parse(w.localStorage.getItem('deep-court.settings.v1')).stopToAim===false);
-    controls.value='stop';controls.dispatchEvent(new w.Event('change'));
-    check('Stop-and-aim can be restored immediately',game.input.stopToAim&&d.querySelector('#guide-movement').textContent.includes('Space stops'));
+    check('Retired movement and camera settings are removed',!d.querySelector('#shot-controls')&&!d.querySelector('#camera-setting'));
+    const bodyHits=d.querySelector('#body-hits');bodyHits.value='off';bodyHits.dispatchEvent(new w.Event('change'));
+    check('Body-hit faults can be disabled immediately',!w.deepCourt.settings.get('bodyHits')&&d.querySelector('#guide-body-hits').textContent.includes('passes through every fish'));
+    check('Body-hit setting persists',JSON.parse(w.localStorage.getItem('deep-court.settings.v1')).bodyHits===false);
+    bodyHits.value='on';bodyHits.dispatchEvent(new w.Event('change'));
+    check('Body-hit faults can be restored immediately',w.deepCourt.settings.get('bodyHits')&&d.querySelector('#guide-body-rule').textContent==='A body touch loses the point.');
     const time=game.time;w.__advance(.1);check('Pause freezes simulation',game.time===time);
     d.querySelector('#menu-guide').click();await wait(30);check('Guide replaces menu and stays paused',game.paused&&d.querySelector('#guide-dialog').open&&!d.querySelector('#menu-dialog').open);
     d.querySelector('#guide-done').click();await wait(30);check('Guide returns to paused menu',game.paused&&d.querySelector('#menu-dialog').open);

@@ -50,9 +50,12 @@
 
     <div class="welcome-area">
     <section id="welcome" class="welcome" aria-labelledby="welcome-title">
+      <div class="welcome-copy">
       <div class="eyebrow"><span class="tiny-wave">≈</span> THE UNDERWATER PADEL CLUB</div>
-      <h1 id="welcome-title">Padel.<br>Below<br><em>sea level.</em></h1>
+      <h1 id="welcome-title">Padel. Below<br><em>sea level.</em></h1>
       <p class="intro">Real padel. Unlikely players.<br>Find your feet, read the glass,<br>and make a little splash.</p>
+      </div>
+      <div class="welcome-controls">
       <fieldset class="mode-picker"><legend>CHOOSE YOUR GAME</legend>
         <label><input type="radio" name="mode" value="arcade" checked><span><b>Arcade</b><small>First to 11 points</small></span></label>
         <label><input type="radio" name="mode" value="match"><span><b>Match</b><small>Best of three sets</small></span></label>
@@ -61,6 +64,7 @@
       <div class="assistance-row side-choice"><label for="welcome-side">Your side</label><select id="welcome-side" aria-label="Your playing side"><option value="right">Right · facing the net</option><option value="left">Left · facing the net</option></select></div>
       <button id="play-button" class="primary-button">Enter the court <span class="play-symbol" aria-hidden="true">▶</span></button>
       <button id="welcome-guide" class="text-button">First time? Learn the strokes <span aria-hidden="true">?</span></button>
+      </div>
     </section>
     </div>
 
@@ -80,9 +84,8 @@
       <p class="dialog-intro">Your game is paused. The fish can wait.</p>
       <label class="setting-label" for="menu-assistance">SHOT ASSISTANCE</label><select id="menu-assistance"><option value="relaxed">Relaxed</option><option value="balanced">Balanced</option><option value="precise">Precise</option></select>
       <p id="assistance-description" class="setting-description"></p>
-      <label class="setting-label" for="shot-controls">SPACE CONTROLS</label><select id="shot-controls"><option value="stop">Stop and aim</option><option value="move">Move while charging</option></select>
-      <p class="setting-description" id="shot-controls-description">Space stops your fish. Then use directions to choose the hit and release Space to swing.</p>
-      <label class="setting-label" for="camera-setting">CAMERA</label><select id="camera-setting"><option value="follow">Gently follow play</option><option value="fixed">Fixed whole-court view</option></select>
+      <label class="setting-label" for="body-hits">BODY-HIT FAULTS</label><select id="body-hits"><option value="on">On · body hits lose the point</option><option value="off" selected>Off · ball passes through fish</option></select>
+      <p class="setting-description">Off by default: the ball passes through every fish. Turn on to make body hits lose the point. Applies immediately and is saved.</p>
       <label class="setting-label" for="court-view">COURT VIEW</label><select id="court-view"><option value="ends">Follow changes of ends</option><option value="near">Keep my team near</option></select>
       <p class="setting-description">Keep your team on the close side of the screen, with movement and aiming following the view.</p>
       <div class="volume-setting"><label for="volume-setting">UNDERWATER SOUND</label><input id="volume-setting" type="range" min="0" max="100" value="65" aria-label="Sound volume"></div>
@@ -90,13 +93,13 @@
       <label class="setting-label" for="menu-side">YOUR SIDE · NEXT GAME</label><select id="menu-side"><option value="right">Right · facing the net</option><option value="left">Left · facing the net</option></select>
       <button id="resume-button" class="primary-button">Back to the court <span class="play-symbol">▶</span></button>
       <div class="menu-secondary"><button id="restart-button" class="text-button">Start new game</button><button id="menu-guide" class="text-button">Rules & strokes <span>?</span></button></div>
-      <p class="menu-footnote">Controls, assistance, sound, camera, and court view apply immediately. Your playing side applies next game.</p>
+      <p class="menu-footnote">Assistance, body-hit faults, sound, and court view apply immediately. Your playing side applies next game.</p>
     </dialog>
 
     <dialog id="guide-dialog" class="guide-dialog" aria-labelledby="guide-title">
       <div class="dialog-heading"><span class="eyebrow">A LITTLE COURT KNOWLEDGE</span><button class="close-button" data-close="guide" aria-label="Close guide">×</button></div>
       <h2 id="guide-title">Good fins. Better timing.</h2>
-      <p class="dialog-intro">You are <b id="guide-player-name">the orange fish</b>, with the lime ring. <b id="guide-partner-name">The gold fish</b> is your partner. Stand beside the ball so it meets your racket, then release a hit button. Assistance never moves you to the ball. Fin and tail-edge passes are forgiving, but a direct body hit still loses the point.</p>
+      <p class="dialog-intro">You are <b id="guide-player-name">the orange fish</b>, with the lime ring. <b id="guide-partner-name">The gold fish</b> is your partner. Stand beside the ball so it meets your racket, then release a hit button. Assistance never moves you to the ball. <span id="guide-body-hits">Body-hit faults are off: the ball passes through every fish. Racket contacts still count.</span></p>
       <div class="guide-controls"><p><kbd>W A S D</kbd> / <kbd>↑ ← ↓ →</kbd><b>Move & aim</b><span id="guide-movement">Move into position first. Space stops you; directions then aim the shot. Toward and away are relative to the net, even after changing ends.</span></p><p><kbd>SPACE</kbd><b>One button, three intentions</b><span id="guide-space">Press to stop and prepare your shot. Hold toward the net for attack, away for defense, or neither for neutral, including directions already held. Left/right aims across the court. Release Space to swing.</span></p></div>
       <p id="guide-shot-preparation">Up/W selects attack and Down/S selects defense from the starting end, including diagonals and keys already held when Space is pressed. These directions reverse after changing ends. Sideways alone or no direction selects neutral. Hold Space for power; watch the arrow and colored charge ring. A high ball with a forward aim and a hold over 0.42 seconds becomes a smash. Movement resumes after contact or a missed swing.</p>
       <h3>A full racket bag.</h3>
@@ -117,7 +120,7 @@
         <div><b>Contrapared</b><span>Within 1.5 metres of your back glass, aim backward and hold Space for at least 0.65 seconds. Release to drive into your own glass and send the rebound over the net. A shorter hold still allows a lob.</span></div>
       </div>
       <h3>The glass is part of the game.</h3>
-      <p>The ball must land on the opponents’ floor before their glass or fence. After that, back-glass and side-glass rebounds can follow each other in either order; only a second floor bounce ends the point. You may also return through your own glass, but never your own fence. A body touch or consecutive team contact loses the point. This arena does not allow play outside the enclosure.</p>
+      <p>The ball must land on the opponents’ floor before their glass or fence. After that, back-glass and side-glass rebounds can follow each other in either order; only a second floor bounce ends the point. You may also return through your own glass, but never your own fence. <span id="guide-body-rule">Body touches are ignored while body-hit faults are off.</span> Consecutive team contact loses the point. This arena does not allow play outside the enclosure.</p>
       <p>Every serve is bounced, struck underhand from behind the service line, and sent diagonally into the service box. A soft serve aimed fully wide can bounce into the fence; too much power can send the bounce beyond the service line. Both are faults, and two faults lose the point. The designated receiver must let it bounce. A serve touching the fence is a fault; a valid net serve is replayed. The server alternates boxes each point.</p>
       <div class="guide-formats"><p><b>Arcade</b>First to 11, win by two. Serve changes every two points; every point after 10–10. Ends change every six points. Rally rules stay the same.</p><p><b>Match</b>15–30–40, deuce and advantage. Sets to six games, win by two; tie-break to seven at 6–6. Best of three sets. Four-player service rotation and changes of ends are automatic.</p></div>
       <p class="source-note">Court and match rules based on the <a href="https://www.padelfip.com/wp-content/uploads/2025/12/FIP_Rules-of-Padel.pdf" target="_blank" rel="noreferrer">FIP Rules of Padel (2026)</a>. Ball drag and buoyancy are adapted for the underwater setting.</p>

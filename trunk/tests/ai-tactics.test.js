@@ -11,6 +11,63 @@ import Scoreboard from '../js/Scoreboard.js';
 import RallyRules from '../js/RallyRules.js';
 import ShotSelector from '../js/ShotSelector.js';
 
+test('a nearby AI gives a preparing human room and keeps the shot free through release',()=>{
+  for(const end of [-1,1])for(const lane of [-1,1]){
+    const ai=new AIController(71),x=Court.laneCenter(lane,end);
+    const player=new Player({id:1,team:0,lane,name:'Partner',sprite:'coral',controller:ai});
+    const partner={id:0,team:0,x,y:end*6.5,controller:{kind:'human',charge:.2},pending:null,swing:0};
+    player.place(x,end*6.5);
+    const ball=new Ball();ball.place(x+.72,end*6.5,2.5);ball.launch({x:0,y:0,z:0});ball.advance(ball.position,ball.velocity,.4);
+    const context={player,partner,ball,end,phase:'rally',chaser:1,intercept:ball.position,rules:{lastTeam:1,service:false}};
+    for(let i=0;i<120;i++){
+      player.update(context,1/120,'balanced');
+      assert.equal(player.pending,null,'The AI must leave the prepared shot to its partner even when selected as chaser.');
+    }
+    assert.ok(Math.hypot(player.x-partner.x,player.y-partner.y)>1.45);
+    const clear={x:player.x,y:player.y};
+    partner.controller.charge=0;partner.pending={type:'neutral'};
+    for(let i=0;i<30;i++)player.update(context,1/120,'balanced');
+    assert.ok(Math.hypot(player.x-partner.x,player.y-partner.y)>1.45,'Stay clear of a buffered release.');
+    partner.pending=null;partner.swing=.5;player.update(context,1/120,'balanced');
+    assert.equal(ai.yieldingToPartner,true);
+    partner.swing=0;
+    for(let i=0;i<30;i++)player.update(context,1/120,'balanced');
+    assert.equal(ai.yieldingToPartner,false);
+    assert.ok(Math.abs(player.x-partner.x)<Math.abs(clear.x-partner.x),'Resume normal interception after preparation ends.');
+  }
+});
+
+test('partner yielding uses a clear escape at side and back glass at either end',()=>{
+  for(const end of [-1,1])for(const lane of [-1,1])for(const depth of [6.5,9.3]){
+    const ai=new AIController(71),side=-end*lane;
+    const player=new Player({id:1,team:0,lane,name:'Partner',sprite:'coral',controller:ai});
+    player.place(side*4.6,end*depth);
+    const partner={id:0,team:0,x:side*4.4,y:end*depth,controller:{kind:'human',charge:.2}};
+    const context={player,partner,end,ball:{active:false},phase:'rally',rules:{lastTeam:1}};
+    for(let i=0;i<120;i++)player.update(context,1/120,'balanced');
+    assert.ok(Math.hypot(player.x-partner.x,player.y-partner.y)>1.45);
+    assert.ok(Math.abs(player.x)<=4.66&&player.y*end>=.38&&player.y*end<=9.65);
+    assert.ok((player.y-partner.y)*end*(depth>9?-1:1)>1.4);
+    ai.reset();assert.equal(ai.yieldingToPartner,false);
+  }
+});
+
+test('only a nearby eligible human partner preparing a return takes priority',()=>{
+  for(const variant of ['not preparing','distant','opponent','AI partner','wrong receiver','outgoing','serve']){
+    const ai=new AIController(71),player={id:1,team:0,lane:1,x:2,y:-6.5,velocity:{x:0,y:0}};
+    const partner={id:0,team:0,x:2,y:-6.5,controller:{kind:'human',charge:.2}};
+    const context={player,partner,end:-1,ball:{active:false},phase:'rally',rules:{lastTeam:1}};
+    if(variant==='not preparing')partner.controller.charge=0;
+    if(variant==='distant')partner.x=-2;
+    if(variant==='opponent')partner.team=1;
+    if(variant==='AI partner')partner.controller.kind='ai';
+    if(variant==='wrong receiver')Object.assign(context.rules,{service:true,receiver:1});
+    if(variant==='outgoing')context.rules.lastTeam=0;
+    if(variant==='serve')context.phase='serve';
+    ai.sample(context,1/120);assert.equal(ai.yieldingToPartner,false,variant);
+  }
+});
+
 test('AI second serves use controlled power and middle placement at both ends and service boxes',()=>{
   for(const end of [-1,1])for(const box of [-1,1])for(let seed=1;seed<=40;seed++){
     const ai=new AIController(seed);ai.reset();

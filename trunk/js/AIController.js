@@ -13,9 +13,11 @@ export default class AIController extends PlayerController {
   #missRecovery = 0;
   #racketSide = 0;
   #waitingForGlass = false;
+  #partnerSpace = null;
   constructor(seed = 10) { super(); this.#random = MathUtils.seeded(seed); }
   get kind() { return 'ai'; }
   get waitingForGlass() { return this.#waitingForGlass; }
+  get yieldingToPartner() { return this.#partnerSpace !== null; }
   sample(context, dt) {
     this.#cooldown = Math.max(0, this.#cooldown - dt);
     this.#missRecovery = Math.max(0, this.#missRecovery - dt);
@@ -34,6 +36,12 @@ export default class AIController extends PlayerController {
       const difference = (second ? this.#secondServePlacement : this.#servePlacement) - context.servePlacement;
       const aimX = player.id === server && Math.abs(difference) > .015 ? -Math.sign(player.x) * Math.sign(difference) : 0;
       return { move: { x: 0, y: 0 }, aim: { x: aimX, y: 0 }, shot };
+    }
+    const partnerSpace = this.#givePartnerSpace(context, bounds, end);
+    if (partnerSpace) {
+      this.#waitingForGlass = false;
+      return { move: MathUtils.normalize((partnerSpace.x - player.x) * 2.5, (partnerSpace.y - player.y) * 2.5),
+        aim: { x: 0, y: -end * .3 }, shot: null };
     }
     if (ball.active && rules.lastTeam !== player.team && player.id === chaser && intercept && this.#missRecovery === 0) {
       // Intercept with the racket beside the body, rather than putting the torso on the ball path.
@@ -63,6 +71,31 @@ export default class AIController extends PlayerController {
     const move = MathUtils.normalize((target.x - player.x) * 2.5, (target.y - player.y) * 2.5);
     return { move, aim: { x: (this.#random() < 0.5 ? -1 : 1) * (0.55 + this.#random() * 0.4), y: -end * .3 }, shot };
   }
+  #givePartnerSpace({ player, partner, rules, phase }, bounds, end) {
+    const preparing = partner?.team === player.team && partner.controller.kind === 'human' &&
+      (partner.controller.charge > 0 || partner.pending || partner.swing > 0);
+    if (phase !== 'rally' || !preparing || rules.lastTeam === player.team ||
+      (rules.service && partner.id !== rules.receiver)) {
+      this.#partnerSpace = null;
+      return null;
+    }
+    // Keep the escape position through the swing, rather than returning as soon
+    // as the fish separate and repeatedly crowding the same preparation.
+    if (this.#partnerSpace?.partnerId === partner.id) return this.#partnerSpace;
+    if (MathUtils.distance(player, partner) > 1.2) return null;
+    const side = Math.sign(player.x - partner.x) || -end * player.lane;
+    const x = MathUtils.clamp(partner.x + side * 1.6, bounds.min, bounds.max);
+    let target = { x, y: player.y };
+    if (Math.abs(x - partner.x) < 1.4) {
+      // Near side glass, step along the court instead of into the wall or
+      // crossing through the partner. Back glass requires a step forward.
+      let depth = MathUtils.clamp(partner.y * end + 1.6, .65, 9.4);
+      if (Math.abs(depth - partner.y * end) < 1.4) depth = MathUtils.clamp(partner.y * end - 1.6, .65, 9.4);
+      target = { x: player.x, y: depth * end };
+    }
+    this.#partnerSpace = { ...target, partnerId: partner.id };
+    return this.#partnerSpace;
+  }
   #giveBallSpace(player, ball, target, bounds, end) {
     const velocity = ball.velocity;
     if (!ball.active || !velocity || !ball.position) return target;
@@ -84,6 +117,7 @@ export default class AIController extends PlayerController {
   }
   reset() {
     this.#cooldown = 0; this.#missRecovery = 0; this.#racketSide = 0; this.#waitingForGlass = false;
+    this.#partnerSpace = null;
     this.#servePlacement = this.#random() < .5 ? .15 : .85;
     this.#servePower = this.#random() < .08 ? .8 + this.#random() * .16 : .25 + this.#random() * .35;
     this.#secondServePlacement = .18 + this.#random() * .16;

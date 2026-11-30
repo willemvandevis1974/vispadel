@@ -5,7 +5,7 @@ import Camera from '../js/Camera.js';
 import Ball from '../js/Ball.js';
 
 function view() {
-  const camera=new Camera();camera.resize(1440,768);camera.update({x:0,y:0,z:1},10,false,false);
+  const camera=new Camera();camera.resize(1440,768);camera.update({x:0,y:0,z:1},10,false);
   return new BallRenderer(camera);
 }
 
