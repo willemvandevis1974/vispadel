@@ -13,7 +13,7 @@ function shot({z=1,wall=false,bounces=1,charge=.1,type='attack',aim={x:0,y:0},y=
 test('shot selection distinguishes all primary padel strokes by actual context',()=>{
   const cases=[ [{},'Forehand'],[{x:-.5},'Backhand'],[{bounces:0},'Volley'],[{z:.35,bounceAge:.1},'Half-volley'],
     [{z:2.3},'Bandeja'],[{z:2.3,aim:{x:.7,y:0}},'Víbora'],[{z:2.3,charge:.6},'Smash'],[{z:2.3,wall:true},'Bajada'],
-    [{type:'defense',charge:.5},'Lob'],[{type:'defense',y:-3},'Chiquita'],[{type:'defense',charge:.8,y:-9,aim:{x:0,y:-1}},'Contrapared'],
+    [{type:'defense',charge:.5},'Lob'],[{type:'defense',y:-3},'Chiquita'],
     [{z:2.3,charge:.3,aim:{x:.85,y:0}},'Rulo'],[{z:2.3,type:'defense',aim:{x:.8,y:0}},'Gancho'],
     [{type:'defense',y:-1.2},'Dejada'],[{type:'defense',y:-1.2,wall:true},'Dormilona'] ];
   for(const [context,name]of cases)assert.equal(shot(context).name,name);
@@ -26,11 +26,10 @@ test('neutral holds stay controlled at every charge, including high balls and gl
   }
   assert.ok(Math.abs(shot({z:2.5,type:'neutral',charge:.9}).velocity.y)>Math.abs(shot({z:2.5,type:'neutral',charge:.1}).velocity.y));
 });
-test('backward defense lobs normally and only uses own glass with deliberate power near the back wall',()=>{
-  for(const y of [-3,-7,-8.4])assert.equal(shot({type:'defense',charge:.9,y,aim:{x:0,y:-1}}).name,'Lob');
-  for(const charge of [.4,.64])assert.equal(shot({type:'defense',charge,y:-9,aim:{x:0,y:-1}}).name,'Lob');
-  assert.equal(shot({type:'defense',charge:.8,y:-9,aim:{x:0,y:-1}}).name,'Contrapared');
-  assert.equal(shot({type:'defense',charge:.8,y:-9,aim:{x:0,y:1}}).name,'Lob');
+test('backward defensive holds remain lobs even beside the back glass',()=>{
+  for(const y of [-3,-7,-8.4,-9])for(const charge of [.4,.64,.8,.9]){
+    assert.equal(shot({type:'defense',charge,y,aim:{x:0,y:-1}}).name,'Lob');
+  }
 });
 test('all overhead strokes remain available with keyboard diagonal aim',()=>{
   const aim={x:Math.SQRT1_2,y:Math.SQRT1_2};

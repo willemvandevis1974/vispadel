@@ -2,6 +2,7 @@ import PlayerController from './PlayerController.js';
 import MathUtils from './MathUtils.js';
 import Court from './Court.js';
 import PhysicsWorld from './PhysicsWorld.js';
+import AIShotPressure from './AIShotPressure.js';
 
 export default class AIController extends PlayerController {
   static REACTION = Object.freeze({ easy: .25, medium: .15, hard: .08 });
@@ -20,11 +21,15 @@ export default class AIController extends PlayerController {
   #difficulty = null;
   #response = { delay: 0, reach: 1.2, minAge: .22, minHeight: .2, maxHeight: 2.8, cooldown: .5 };
   #movementTarget = null;
+  #pressure = new AIShotPressure();
   #aim = { x: .7, y: 0 };
   constructor(seed = 10) { super(); this.#random = MathUtils.seeded(seed); this.#reactionRandom = MathUtils.seeded(Math.imul(seed + 911, 2654435761)); }
   get kind() { return 'ai'; }
   get waitingForGlass() { return this.#waitingForGlass; }
   get yieldingToPartner() { return this.#partnerSpace !== null; }
+  contactPressure(player, ball, rules, difficulty = this.#difficulty ?? 'easy') {
+    return rules.lastTeam === player.team ? 0 : this.#pressure.evaluate(player, ball, difficulty);
+  }
   sample(context, dt) {
     this.#cooldown = Math.max(0, this.#cooldown - dt);
     this.#missRecovery = Math.max(0, this.#missRecovery - dt);
@@ -41,7 +46,7 @@ export default class AIController extends PlayerController {
     this.#waitingForGlass = Boolean(context.waitForBackGlass && player.id === chaser && rules.lastTeam !== player.team);
     if (rules.lastTeam === player.team) this.#racketSide = 0;
     const bounds = Court.laneBounds(player.lane, end);
-    const homeDepth = rules.lastTeam === player.team ? 3.6 : rules.service ? Court.SERVICE_LINE + 1 : 6.5;
+    const homeDepth = rules.lastTeam === player.team ? (context.recoveryDepth ?? 3.6) : rules.service ? Court.SERVICE_LINE + 1 : 6.5;
     let target = { x: Court.laneCenter(player.lane, end), y: end * homeDepth };
     let shot = null;
     if (phase === 'serve') {
@@ -53,6 +58,7 @@ export default class AIController extends PlayerController {
       const aimX = player.id === server && Math.abs(difference) > .015 ? -Math.sign(player.x) * Math.sign(difference) : 0;
       return { move: { x: 0, y: 0 }, aim: { x: aimX, y: 0 }, shot };
     }
+    if (rules.lastTeam !== player.team) this.#pressure.observe(player, ball, this.#response.delay);
     const partnerSpace = this.#givePartnerSpace(context, bounds, end);
     if (partnerSpace) {
       this.#waitingForGlass = false;
@@ -81,10 +87,12 @@ export default class AIController extends PlayerController {
       if (!this.#waitingForGlass && canReceive && ball.y * end > 0 && distance < response.reach && ball.z < response.maxHeight && ball.z > response.minHeight && ball.age > response.minAge && !this.#cooldown) {
         // Legal glass rebounds stay playable when they reach the racket. Footwork
         // and contact quality handle difficult returns without a random refusal.
-        if (this.#random() < 0.085 && !rules.wallRebound) { this.#cooldown = 2; this.#missRecovery = 2; }
+        const pressure = this.contactPressure(player, ball, rules, difficulty);
+        const desperate = MathUtils.clamp((pressure - AIShotPressure.BLOCK_PRESSURE) / (1 - AIShotPressure.BLOCK_PRESSURE), 0, 1);
+        if (this.#random() < .085 + .35 * desperate ** 2 && !rules.wallRebound) { this.#cooldown = 2; this.#missRecovery = 2; }
         else {
           const glassDefense = rules.wallRebound && Math.abs(player.y) > 6 && ball.z < 1.85;
-          const defensive = glassDefense || ball.z < 0.65 || (ball.z < 1.9 && (Math.abs(player.y) > 7.5 || this.#random() < 0.18));
+          const defensive = pressure > AIShotPressure.BLOCK_PRESSURE || glassDefense || ball.z < 0.65 || (ball.z < 1.9 && (Math.abs(player.y) > 7.5 || this.#random() < 0.18));
           shot = { type: defensive ? 'defense' : 'attack', charge: defensive ? (this.#random() < (glassDefense ? .8 : .5) ? 0.55 : 0.1) : (ball.z > 2.1 && this.#random() < 0.6 ? 0.65 : 0.13) };
           this.#cooldown = response.cooldown;
         }
@@ -145,6 +153,7 @@ export default class AIController extends PlayerController {
     this.#cooldown = 0; this.#missRecovery = 0; this.#racketSide = 0; this.#waitingForGlass = false;
     this.#partnerSpace = null;
     this.#trackedShot = null; this.#difficulty = null; this.#movementTarget = null;
+    this.#pressure.reset();
     this.#servePlacement = this.#random() < .5 ? .15 : .85;
     this.#servePower = this.#random() < .08 ? .8 + this.#random() * .16 : .25 + this.#random() * .35;
     this.#secondServePlacement = .18 + this.#random() * .16;

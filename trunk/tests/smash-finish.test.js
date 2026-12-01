@@ -51,7 +51,7 @@ test('exceptional net smashes bounce legally then clear the intended wall at bot
 
 test('smash finish still requires net position, high contact, power and good contact quality', () => {
   for (const end of [-1, 1]) for (const context of [
-    { depth: 2.5 }, { height: 2.1 }, { charge: .6 }, { distance: 1.3 }, { speed: 10 },
+    { depth: 3.5 }, { height: 2.1 }, { charge: .6 }, { distance: 1.3 }, { speed: 10 },
     { type: 'neutral' }, { type: 'defense' }, { wall: true }
   ]) {
     const flight = smash({ end, ...context }); flight.advance();
@@ -75,9 +75,12 @@ test('Easy gives controlled players an extra metre and a broader randomized over
     ball.launch({ x: 0, y: 0, z: 0 });
     const player = { id: 0, controller: { kind } };
     const normal = ShotSelector.shotTuning(player, ball, 23, 'medium');
-    assert.deepEqual(ShotSelector.shotTuning(player, ball, 23, 'hard'), normal);
+    const hard = ShotSelector.shotTuning(player, ball, 23, 'hard');
+    assert.ok(Math.abs(normal.finish.netDistance - hard.finish.netDistance - (kind === 'ai' ? 0 : 1)) < 1e-12);
+    assert.deepEqual({ ...normal.finish, netDistance: hard.finish.netDistance }, hard.finish);
     const easy = ShotSelector.shotTuning(player, ball, 23, 'easy');
-    assert.ok(Math.abs(easy.finish.netDistance - normal.finish.netDistance - (kind === 'ai' ? 0 : 1)) < 1e-12);
+    assert.equal(normal.finish.netDistance, easy.finish.netDistance);
+    assert.ok(Math.abs(easy.finish.netDistance - hard.finish.netDistance - (kind === 'ai' ? 0 : 1)) < 1e-12);
     if (kind === 'ai') assert.deepEqual(easy, normal);
     else {
       assert.ok(Math.abs(normal.finish.contactHeight - easy.finish.contactHeight - .3) < 1e-12);
@@ -122,14 +125,16 @@ test('Easy buffers a premature overhead only when a viable contact is coming wit
   assert.equal(selector.shouldWaitForFinish(player, ball, rules, { ...pending, age: .12, life: .22 }, -1, 'easy'), false);
 });
 
-test('Easy produces real por cuatro exits from the extra distance at both ends', () => {
+test('Medium and Easy produce real por cuatro exits from the expanded distance at both ends', () => {
   for (const end of [-1, 1]) {
-    const context = { end, depth: 2.7, height: 3, charge: .9, distance: .95 };
-    const easy = smash({ ...context, difficulty: 'easy' });
-    assert.equal(easy.shot.finish, 'Por cuatro'); easy.advance();
-    assert.deepEqual(easy.events.map(event => event.type), ['bounce']);
-    assert.match(easy.rules.result?.reason ?? '', /^Por cuatro/);
-    for (const difficulty of ['medium', 'hard']) assert.equal(smash({ ...context, difficulty }).shot.finish, undefined);
+    const context = { end, depth: 3, height: 3, charge: .9, distance: .95 };
+    for (const difficulty of ['medium', 'easy']) {
+      const flight = smash({ ...context, difficulty });
+      assert.equal(flight.shot.finish, 'Por cuatro'); flight.advance();
+      assert.deepEqual(flight.events.map(event => event.type), ['bounce']);
+      assert.match(flight.rules.result?.reason ?? '', /^Por cuatro/);
+    }
+    assert.equal(smash({ ...context, difficulty: 'hard' }).shot.finish, undefined);
   }
 });
 
@@ -142,7 +147,7 @@ test('randomized finish thresholds are bounded, stable through a stroke and shar
     ball.launch({ x: 0, y: 0, z: 0 });
     const tuning = ShotSelector.shotTuning(player, ball), finish = tuning.finish;
     profiles.add(JSON.stringify(tuning));
-    assert.ok(finish.netDistance >= 2.05 && finish.netDistance <= 2.35);
+    assert.ok(finish.netDistance >= 3.05 && finish.netDistance <= 3.35);
     assert.ok(finish.contactHeight >= 2.22 && finish.contactHeight <= 2.38);
     assert.ok(finish.charge >= .665 && finish.charge <= .735);
     assert.ok(finish.quality >= .77 && finish.quality <= .83);

@@ -34,7 +34,10 @@ export default class UI {
     this.#layoutMode = mode;
     for (const [name, value] of Object.entries({
       'hud-left': layout.left.x, 'hud-left-width': layout.left.width,
-      'hud-right': layout.right.x, 'hud-right-width': layout.right.width, 'hud-padding': layout.padding
+      'hud-right': layout.right.x, 'hud-right-width': layout.right.width, 'hud-padding': layout.padding,
+      'court-center-x': layout.viewport.x + layout.viewport.width / 2,
+      'court-center-y': layout.viewport.y + layout.viewport.height / 2,
+      'point-toast-width': Math.min(360, layout.viewport.width - 24)
     })) shell.style.setProperty(`--${name}`, `${value}px`);
     shell.classList.toggle('side-rails', layout.sideRails);
     shell.classList.toggle('hud-compact', layout.compact);
@@ -168,7 +171,7 @@ export default class UI {
     this.#text('guide-movement', phone ? 'Use the left joystick to move. Hold HIT to stop; the joystick then aims. Your team stays at the bottom.' : 'Move into position first. Space stops you; directions then aim the shot. Toward and away are relative to the net, even after changing ends.');
     this.#text('guide-space', phone ? 'Hold HIT to stop and prepare. Aim up to attack, down to defend, or center the joystick for neutral. Left/right aims across the court. Release HIT to swing.' : 'Press to stop and prepare your shot. Hold toward the net for attack, away for defense, or neither for neutral, including directions already held. Left/right aims across the court. Release Space to swing.');
     const endDirections = game.keepTeamNear ? 'Your team stays near: Up/W stays toward the net and Down/S stays away from it after changes of ends.' : 'Up/W is toward the net from the starting end. These directions reverse after changing ends.';
-    this.#text('guide-shot-preparation', phone ? 'Move beside the ball before holding HIT. While holding, push the joystick up for attack, down for defense, or center it for neutral. Sideways aims across the court. Hold for power and release to swing; a high ball with upward aim and a hold over 0.42 seconds becomes a smash. Your fish stays still through the swing buffer, then movement resumes. For a serve, use the joystick to choose placement and flight height, then hold and release SERVE.' : `${endDirections} Aim toward the net to attack and away to defend, including diagonals and keys already held when Space is pressed. Sideways alone or no direction selects neutral. Hold Space for power; watch the arrow and colored charge ring. A high ball with a forward aim and a hold over 0.42 seconds becomes a smash. Movement resumes after contact or a missed swing.`);
+    this.#text('guide-shot-preparation', phone ? 'Move beside the ball before holding HIT. While holding, push the joystick up for attack, down for defense, or center it for neutral. Sideways aims across the court. Hold for power and release to swing; a high ball with upward aim and a hold over 0.42 seconds becomes a smash. Your fish stays still through the swing buffer, then movement resumes. For a serve, use the joystick to choose placement and flight height, then hold SERVE for power. Release to serve early, or it serves automatically at full power.' : `${endDirections} Aim toward the net to attack and away to defend, including diagonals and keys already held when Space is pressed. Sideways alone or no direction selects neutral. Hold Space for power; watch the arrow and colored charge ring. A high ball with a forward aim and a hold over 0.42 seconds becomes a smash. Movement resumes after contact or a missed swing.`);
     this.#text('guide-player-name', `${players[0].name}, the orange fish`);
     this.#text('guide-partner-name', `${players[1].name}, the gold fish,`);
     this.#get('court').setAttribute('aria-label', `Underwater padel court. You are ${players[0].name}, the orange fish with the lime ring. ${phone ? 'Move with the joystick. Hold HIT to stop and aim; release to swing.' : 'Move with WASD or arrows. Press Space to stop, then aim toward the net to attack, away to defend, or neither for neutral. Release Space to swing.'}`);
@@ -190,9 +193,11 @@ export default class UI {
     this.#text('phone-score-detail', arcade ? 'ARCADE' : `G ${score.games.join('–')} · S ${score.sets.join('–')}`);
     this.#get('phone-score').setAttribute('aria-label', this.#get('score-wrap').getAttribute('aria-label'));
     const message = game.message;
-    this.#show('point-toast', Boolean(message) && !finished);
+    this.#show('point-toast', Boolean(message) && game.phase === 'point' && !game.paused);
     if (message) {
       this.#text('point-title', message.title); this.#text('point-detail', message.detail);
+      const points = `${score.pointText(0)} : ${score.pointText(1)}`;
+      this.#text('point-score', `YOU ${points} THEM${arcade ? '' : ` · Games ${score.games.join('–')} · Sets ${score.sets.join('–')}`}`);
       this.#get('point-toast').classList.toggle('loss', message.kind === 'loss');
     }
     const shot = game.lastShot;
@@ -210,7 +215,7 @@ export default class UI {
     if (serving) {
       const human = server.controller.kind !== 'ai';
       this.#text('hint-main', human ? (game.serveToss >= 0 ? 'Bounce. Breathe. Serve.' : `${server.name}, your serve.`) : `${server.name} is serving.`);
-      this.#text('hint-detail', human ? 'LEFT/RIGHT aim · Toward net: flat · Away: high · Hold SPACE, release to serve' : `${game.players[game.rules.receiver].name} receives · Get ready`);
+      this.#text('hint-detail', human ? 'LEFT/RIGHT aim · Toward net: flat · Away: high · Hold SPACE · Release to serve, or auto at full power' : `${game.players[game.rules.receiver].name} receives · Get ready`);
     } else if (showRallyTip) {
       this.#text('hint-main', game.rules.lastTeam === 0 ? 'Move up together. Read the return.' : 'Get beside the ball. Release to swing.');
       this.#text('hint-detail', 'SPACE to stop · Then aim: toward net = attack, away = defense · Release to swing');

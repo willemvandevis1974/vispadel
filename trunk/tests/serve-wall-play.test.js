@@ -225,14 +225,13 @@ test('powered own-glass defenses clear the net and land in the opponents’ cour
   }
 });
 
-test('strong backward defense near the back glass selects a powered wall return, including high contacts', () => {
+test('strong backward defense near the back glass remains a lob without a chase tap', () => {
   const selector = new ShotSelector(), ball = new Ball(); ball.place(.5, -8.5, 2.2);
   const player = { x: 0, y: -8.5, speed: 0 }, rules = { bounces: 1, wallRebound: false };
   const tap = selector.choose(player, ball, rules, { type: 'defense', charge: .1, aim: { x: 0, y: -1 } }, -1);
   const power = selector.choose(player, ball, rules, { type: 'defense', charge: .9, aim: { x: 0, y: -1 } }, -1);
-  assert.notEqual(tap.name, 'Contrapared'); assert.equal(power.name, 'Contrapared');
-  assert.ok(Math.abs(power.velocity.y) > Math.abs(tap.velocity.y) * 1.3);
-  assert.ok(power.velocity.y < 0);
+  assert.notEqual(tap.name, 'Contrapared'); assert.equal(power.name, 'Lob');
+  assert.ok(power.velocity.y > 0);
 });
 
 test('AI players chase and recover within their assigned lane at both ends', () => {

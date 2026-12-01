@@ -1,5 +1,5 @@
 import MathUtils from './MathUtils.js';
-import ShotIntent from './ShotIntent.js';
+import BackwallBoast from './BackwallBoast.js';
 import ShotSelector from './ShotSelector.js';
 
 /** Shot power next to the controlled fish, shared with its accessible description. */
@@ -10,7 +10,7 @@ export default class ChargeIndicator {
     if (!['serve', 'rally'].includes(game.phase) || game.paused) return null;
     const player = game.players.find(player => player.controller.kind === 'human');
     if (!player) return null;
-    const end = game.score.end(player.team), intent = game.input.preview?.(end);
+    const end = game.score.end(player.team), intent = player.controller.preview?.(end) ?? game.input.preview?.(end);
     if (!intent) return null;
     const serving = game.phase === 'serve';
     const serve = serving ? game.servePreview : null;
@@ -24,14 +24,14 @@ export default class ChargeIndicator {
       ball.z >= ShotSelector.HIGH_CONTACT && ball.z <= heightLimit && !rules.wallRebound &&
       rules.lastTeam !== player.team && (!rules.service || (rules.landed && rules.receiver === player.id)) &&
       ball.y * end >= -.65 && MathUtils.distance(player, ball) <= ShotSelector.ASSISTANCE[game.settings.get('assistance')].reach;
-    const wallDefense = !serving && ShotIntent.isWallReturn(player, intent, end);
+    const wallDefense = !serving && BackwallBoast.power(player, ball, rules, intent, end) !== null;
     const finish = !serving && ready ? ShotSelector.finishStatus(player, ball, rules, intent, end, 23, game.settings.get('aiDifficulty')) : null;
     const finishReady = Boolean(finish?.ready);
     if (finishReady) threshold = finish.threshold;
     const label = serving ? (overhit ? 'OVERHIT RISK' : 'SERVE POWER') : wallDefense ? 'GLASS RETURN' : type.toUpperCase();
     const hint = serving ? `${serve.trajectoryLabel} serve` : finishReady ? `${finish.kind} ready` : ready ? 'Smash ready' :
       type === 'attack' && charge > ShotSelector.SMASH_CHARGE ? 'Smash power' :
-      wallDefense ? 'Own glass' : type === 'defense' && charge > .3 ? 'Lob' : 'Release to swing';
+      wallDefense ? 'Quick release · Own glass' : type === 'defense' && charge > .3 ? 'Lob' : 'Release to swing';
     return { player, type, charge, threshold, ready, finishReady, finishKind: finishReady ? finish.kind : null, overhit, label, hint,
       color: overhit ? ChargeIndicator.COLORS.overhit : finishReady ? '#7cf4ce' : ChargeIndicator.COLORS[intent.type] };
   }

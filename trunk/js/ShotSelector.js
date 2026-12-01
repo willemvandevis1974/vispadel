@@ -1,17 +1,20 @@
 import MathUtils from './MathUtils.js';
 import PhysicsWorld from './PhysicsWorld.js';
 import WallReturnPlanner from './WallReturnPlanner.js';
-import ShotIntent from './ShotIntent.js';
+import BackwallBoast from './BackwallBoast.js';
 import Court from './Court.js';
 import AIShotVariation from './AIShotVariation.js';
+import AIShotPressure from './AIShotPressure.js';
 
 export default class ShotSelector {
   static SMASH_CHARGE = .42;
   static HIGH_CONTACT = 1.85;
   static MAX_CONTACT_HEIGHT = 3.15;
   static EASY_FINISH_DISTANCE_BONUS = 1;
+  static MEDIUM_FINISH_DISTANCE_BONUS = 1;
   static EASY_OVERHEAD = Object.freeze({ contactHeight: 2, maxContactHeight: 4, lift: .55, waitTime: .22, flightFactor: .7 });
   static CLEAN_AIM = Object.freeze({ minQuality: .8, fullQuality: .95, bonus: .15 });
+  static LOB_POWER = Object.freeze({ controlledCharge: .6, fullRange: 18.7 });
   static FENCE_AIM = Object.freeze({
     minQuality: .7, fullQuality: .9, minAim: .45, fullAim: Math.SQRT1_2,
     fullDistance: 3.5, maxDistance: 5, width: 4.2, depth: 2.5, pace: .825
@@ -38,8 +41,10 @@ export default class ShotSelector {
     const random = MathUtils.seeded(seed ^ Math.imul((ball.shotId ?? 0) + 1, 73856093) ^ Math.imul((player.id ?? 0) + 1, 19349663));
     const vary = (value, spread) => value + (random() * 2 - 1) * spread;
     const finish = this.SMASH_FINISH, fence = this.FENCE_AIM;
-    const easy = difficulty === 'easy' && player.controller?.kind !== 'ai';
-    const distanceBonus = easy ? this.EASY_FINISH_DISTANCE_BONUS : 0;
+    const controlled = player.controller?.kind !== 'ai';
+    const easy = difficulty === 'easy' && controlled;
+    const distanceBonus = easy ? this.EASY_FINISH_DISTANCE_BONUS :
+      difficulty === 'medium' && controlled ? this.MEDIUM_FINISH_DISTANCE_BONUS : 0;
     const tuning = {
       finish: { ...finish, netDistance: vary(finish.netDistance, .15) + distanceBonus, contactHeight: vary(finish.contactHeight, .08),
         charge: vary(finish.charge, .035), quality: vary(finish.quality, .03),
@@ -92,18 +97,27 @@ export default class ShotSelector {
     return false;
   }
   choose(player, ball, rules, command, end, assistance = 'balanced', aiContext = {}) {
+    const pressure = player.controller?.kind === 'ai' ?
+      (player.controller.contactPressure?.(player, ball, rules, aiContext.difficulty) ?? 0) : 0;
+    // Reassess at actual racket contact: a buffered swing can arrive later and
+    // better prepared than when it was requested, or become a desperate reach.
+    if (pressure > AIShotPressure.BLOCK_PRESSURE) command = { ...command, type: 'defense', charge: pressure > AIShotPressure.LOB_PRESSURE ? .55 : .1 };
+    const quality = MathUtils.clamp(ShotSelector.contactQuality(player, ball) * (1 - pressure * AIShotPressure.QUALITY_LOSS), .2, 1);
     const attack = command.type === 'attack', defense = command.type === 'defense', charge = command.charge;
-    if (ShotIntent.isWallReturn(player, command, end)) {
-      const wall = this.#wallReturns.plan(ball.position, end, charge, command.aim.x);
+    const boastPower = BackwallBoast.power(player, ball, rules, command, end);
+    if (boastPower !== null) {
+      const wall = this.#wallReturns.plan(ball.position, end, boastPower, command.aim.x);
       return { name: 'Contrapared', velocity: wall.velocity, spin: { top: 0, side: 0 },
-        quality: MathUtils.clamp(1 - Math.abs(MathUtils.distance(player, ball) - 0.72) * 0.6, 0.3, 1),
+        quality: pressure > 0 ? quality : MathUtils.clamp(1 - Math.abs(MathUtils.distance(player, ball) - 0.72) * 0.6, 0.3, 1),
         target: wall.target, family: 'defense' };
     }
     const afterGlass = rules.wallRebound;
     const high = ball.z >= ShotSelector.HIGH_CONTACT;
     const half = rules.bounces === 1 && ball.bounceAge < 0.19 && ball.z < 0.65;
     let name, flight, spin = 0, sideSpin = 0, targetDepth;
-    if (attack && high && afterGlass) { name = 'Bajada'; flight = 0.78; targetDepth = 6.8; spin = 2; }
+    if (pressure > AIShotPressure.LOB_PRESSURE) { name = 'Lob'; flight = 2.05; targetDepth = 5.8; spin = -.5; }
+    else if (pressure > AIShotPressure.BLOCK_PRESSURE) { name = 'Block'; flight = 1.3 + pressure * .18; targetDepth = 5.1 - pressure * 1.1; spin = -.5; }
+    else if (attack && high && afterGlass) { name = 'Bajada'; flight = 0.78; targetDepth = 6.8; spin = 2; }
     else if (high && attack && charge > ShotSelector.SMASH_CHARGE) { name = 'Smash'; flight = 0.56; targetDepth = 3.8; spin = 5; }
     else if (high && attack && charge > 0.24 && Math.abs(command.aim.x) > 0.65) { name = 'Rulo'; flight = 1.05; targetDepth = 4.3; spin = 5.5; sideSpin = command.aim.x * 3.5; }
     else if (high && attack && Math.abs(command.aim.x) > 0.38) { name = 'Víbora'; flight = 0.96; targetDepth = 7.5; spin = -1.5; sideSpin = command.aim.x * 4; }
@@ -116,9 +130,9 @@ export default class ShotSelector {
     else if (half) { name = 'Half-volley'; flight = 1.42; targetDepth = 6.8; spin = -0.8; }
     else if (rules.bounces === 0) { name = 'Volley'; flight = attack ? 0.95 : defense ? 1.25 : 1.1; targetDepth = attack ? 7.0 : defense ? 3.2 : 6.2; spin = -1.5; }
     else { name = ball.x < player.x - 0.15 ? 'Backhand' : 'Forehand'; flight = attack ? 1.3 : defense ? 1.65 : 1.48; targetDepth = attack ? 7.9 : defense ? 6.4 : 7.1; spin = attack ? 1.8 : defense ? -1.2 : .4; }
-    const quality = ShotSelector.contactQuality(player, ball);
     const tuning = ShotSelector.shotTuning(player, ball, this.#seed, aiContext.difficulty);
-    const finish = name === 'Smash' ? ShotSelector.finishStatus(player, ball, rules, command, end, this.#seed, aiContext.difficulty) : null;
+    const finish = name === 'Smash' && quality >= tuning.finish.quality ?
+      ShotSelector.finishStatus(player, ball, rules, command, end, this.#seed, aiContext.difficulty) : null;
     if (finish?.ready) {
       return { name, ...finish.plan,
         quality, family: command.type, finish: Math.abs(command.aim.x) > .45 ? 'Por tres' : 'Por cuatro' };
@@ -130,9 +144,17 @@ export default class ShotSelector {
     const cleanAim = ShotSelector.CLEAN_AIM;
     const aimBonus = cleanAim.bonus * MathUtils.clamp(
       (quality - cleanAim.minQuality) / (cleanAim.fullQuality - cleanAim.minQuality), 0, 1);
-    let targetX = MathUtils.clamp(-ball.x * 0.48 + aimX * 3.5 * (1 + aimBonus), -4.45, 4.45);
-    targetX += (this.#random() - 0.5) * timingError * 3.6;
-    targetX = MathUtils.lerp(targetX, MathUtils.clamp(targetX, -3.95, 3.95), config.aimAssist);
+    let lateralAim = MathUtils.clamp(aimX * 3.5 * (1 + aimBonus), -4.45, 4.45);
+    lateralAim += (this.#random() - 0.5) * timingError * 3.6;
+    lateralAim = MathUtils.lerp(lateralAim, MathUtils.clamp(lateralAim, -3.95, 3.95), config.aimAssist);
+    if (name === 'Lob') {
+      const power = ShotSelector.LOB_POWER;
+      const extraPower = MathUtils.clamp((charge - power.controlledCharge) / (1 - power.controlledCharge), 0, 1);
+      // Full power carries a fixed distance from contact, so stepping forward
+      // can send a lob long. Keep the existing placement at controlled charge.
+      const fullDepth = power.fullRange - ball.y * end;
+      targetDepth = MathUtils.lerp(targetDepth, fullDepth, extraPower);
+    }
     targetDepth += command.aim.y * -end * 0.85;
     // A wide landing alone still sends deep shots into the corner glass. From
     // good net position, deliberate sideways aim also opens a shorter angle
@@ -143,15 +165,21 @@ export default class ShotSelector {
       const contact = MathUtils.clamp((quality - fence.minQuality) / (fence.fullQuality - fence.minQuality), 0, 1);
       const position = MathUtils.clamp((fence.maxDistance - Math.abs(ball.y)) / (fence.maxDistance - fence.fullDistance), 0, 1);
       const angle = wide * contact * position;
-      targetX = MathUtils.lerp(targetX, Math.sign(aimX) * fence.width, angle);
+      lateralAim = MathUtils.lerp(lateralAim, Math.sign(aimX) * fence.width, angle);
       targetDepth = MathUtils.lerp(targetDepth, Math.min(targetDepth, fence.depth), angle);
       if (attack) flight *= MathUtils.lerp(1, fence.pace, angle);
     }
     if (attack && !high) flight *= 1 - MathUtils.clamp(charge, 0, 1) * 0.14;
     if (!attack && !defense) flight *= 1 - MathUtils.clamp(charge, 0, 1) * 0.08;
-    let target = { x: targetX, y: -end * MathUtils.clamp(targetDepth, 1, 9.3), z: 0.034 };
+    // Aim from the contact line toward the chosen sideline. Scale by the room
+    // on that side so assistance and fence cuts cannot pull outward aim inward,
+    // while the first bounce remains inside the wall even from a wide contact.
+    const sideLimit = Court.HALF_WIDTH - Court.BALL_RADIUS;
+    const sideRoom = sideLimit - Math.sign(lateralAim) * ball.x;
+    const targetX = ball.x + lateralAim / sideLimit * sideRoom;
+    let target = { x: targetX, y: -end * MathUtils.clamp(targetDepth, 1, name === 'Lob' ? Infinity : 9.3), z: 0.034 };
     if (player.controller?.kind === 'ai') {
-      const varied = this.#aiVariation.vary(target, flight, { ...aiContext, name, player, end, quality });
+      const varied = this.#aiVariation.vary(target, flight, { ...aiContext, name, player, end, quality, pressure });
       target = varied.target; flight = varied.flight;
     }
     // Guarantee ordinary shots have enough time to clear the net from low contact.

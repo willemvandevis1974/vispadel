@@ -24,7 +24,7 @@ export default class AudioManager {
         this.#filter.type = 'lowpass'; this.#filter.frequency.value = 1450; this.#filter.Q.value = 0.6;
         this.#filter.connect(this.#master); this.#master.connect(this.#context.destination);
         this.#volume();
-        this.#loading = Promise.all(['ocean', 'racket', 'bounce', 'glass', 'fence', 'bubble', 'point'].map(async name => {
+        this.#loading = Promise.all(['ocean', 'racket', 'bounce', 'glass', 'fence', 'bubble', 'point', 'boast', 'smash'].map(async name => {
           try {
             const response = await fetch(new URL(`../resources/${name}.mp3`, import.meta.url));
             if (!response.ok) return;

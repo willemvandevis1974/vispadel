@@ -30,7 +30,6 @@
         <div class="score-row team-reef"><span class="team-name"><i id="serve-0" class="serve-dot"></i><span class="team-label">Reef Club</span><span class="team-short" aria-hidden="true">REEF</span> <small id="roster-0">YOU + PARTNER</small></span><b class="match-column" id="sets-0">0</b><b class="match-column" id="games-0">0</b><strong id="points-0">0</strong></div>
         <div class="score-row team-tide"><span class="team-name"><i id="serve-1" class="serve-dot"></i><span class="team-label">Tidebreakers</span><span class="team-short" aria-hidden="true">TIDE</span> <small id="roster-1">OPPONENTS</small></span><b class="match-column" id="sets-1">0</b><b class="match-column" id="games-1">0</b><strong id="points-1">0</strong></div>
       </div>
-      <div class="point-toast" id="point-toast" role="status" aria-live="polite" hidden><small id="point-kicker">THE CALL</small><h2 id="point-title"></h2><p id="point-detail"></p></div>
       <div class="shot-feedback" id="shot-feedback" hidden><span id="shot-family">ATTACK</span><strong id="shot-name">Forehand</strong><small id="shot-quality">Clean contact</small></div>
       <div class="play-hint" id="play-hint" hidden><span id="hint-main"></span><small id="hint-detail"></small></div>
       <div class="control-dock" id="control-dock" hidden>
@@ -39,6 +38,8 @@
         <div class="hit-control"><kbd class="key-wide">SPACE</kbd><span><b>Hit · release</b><small id="direction-help">↑/W attack · ↓/S defend<br>Neither: neutral · hold for power</small></span></div>
       </div>
     </aside>
+
+    <div class="point-toast" id="point-toast" role="status" aria-live="polite" aria-atomic="true" hidden><small id="point-kicker">THE CALL</small><h2 id="point-title"></h2><p id="point-detail"></p><p id="point-score"></p></div>
 
     <aside class="game-tools" id="game-tools" aria-label="Game tools">
       <nav class="top-actions" aria-label="Game controls">
@@ -119,7 +120,7 @@
       <div class="guide-controls"><p><kbd>W A S D</kbd> / <kbd>↑ ← ↓ →</kbd><b>Move & aim</b><span id="guide-movement">Move into position first. Space stops you; directions then aim the shot. Toward and away are relative to the net, even after changing ends.</span></p><p><kbd>SPACE</kbd><b>One button, three intentions</b><span id="guide-space">Press to stop and prepare your shot. Hold toward the net for attack, away for defense, or neither for neutral, including directions already held. Left/right aims across the court. Release Space to swing.</span></p></div>
       <p id="guide-shot-preparation">Up/W selects attack and Down/S selects defense from the starting end, including diagonals and keys already held when Space is pressed. These directions reverse after changing ends. Sideways alone or no direction selects neutral. Hold Space for power; watch the arrow and colored charge ring. A high ball with a forward aim and a hold over 0.42 seconds becomes a smash. Movement resumes after contact or a missed swing.</p>
       <h3>A full racket bag.</h3>
-      <p>Before serving, use left/right (A/D or the arrow keys) to aim between the middle (T) and the glass. Your fish steps along the service box to show the placement. Aim toward the net for a flatter, faster serve, or away for a higher, slower arc; this reverses after changing ends. With no forward/back direction you get the standard arc. Tap Space for a soft, short serve; hold longer for more pace and depth. Release to lock your stance, power, and flight shape. Too much power can send the serve long or into glass before the bounce; the charge ring and trajectory turn coral to warn you. Assistance gives a more generous power window. Choose your playing side before a game; the AI keeps its assigned left/right lane. The server alternates service boxes, then recovers to that playing side.</p>
+      <p>Before serving, use left/right (A/D or the arrow keys) to aim between the middle (T) and the glass. Your fish steps along the service box to show the placement. Aim toward the net for a flatter, faster serve, or away for a higher, slower arc; this reverses after changing ends. With no forward/back direction you get the standard arc. Tap Space for a soft, short serve; hold longer for more pace and depth. Release to lock your stance, power, and flight shape, or keep holding to serve automatically at full power. Escape cannot interrupt a serve once charging starts. Too much power can send the serve long or into glass before the bounce; the charge ring and trajectory turn coral to warn you. Assistance gives a more generous power window. Choose your playing side before a game; the AI keeps its assigned left/right lane. The server alternates service boxes, then recovers to that playing side.</p>
       <div class="stroke-table">
         <div><b>Forehand / backhand</b><span>Hit a bounced ball at waist height. Neutral gives control; forward + Space attacks. Your position picks the side.</span></div>
         <div><b>Volley / half-volley</b><span>Hit before a bounce, or immediately after a low bounce. Neutral gives controlled pace.</span></div>
@@ -130,10 +131,10 @@
         <div><b>Bajada</b><span>Attack a high ball after a glass rebound for an aggressive wall descent.</span></div>
         <div><b>Rulo</b><span>Use forward + sideways + Space with a medium hold (0.24–0.42 s) on a high ball for a rolling topspin overhead.</span></div>
         <div><b>Gancho</b><span>Tap defense under a high ball while aiming sideways for a controlled hook overhead.</span></div>
-        <div><b>Lob</b><span>Hold Space with backward aim over 0.3 seconds to lift the ball deep over the opponents.</span></div>
+        <div><b>Lob</b><span>Hold Space with backward aim over 0.3 seconds to lift the ball deep over the opponents. Above 60% power it travels farther: full power can go long unless you are near your back glass.</span></div>
         <div><b>Chiquita</b><span>Tap defense from the middle of the court for a soft ball to their feet.</span></div>
         <div><b>Dejada / dormilona</b><span>Tap defense close to the net for a drop shot. After a glass rebound, it becomes a dormilona.</span></div>
-        <div><b>Contrapared</b><span>Within 1.5 metres of your back glass, aim backward and hold Space for at least 0.65 seconds. Release to drive into your own glass and send the rebound over the net. A shorter hold still allows a lob.</span></div>
+        <div><b>Contrapared · backwall boast</b><span>Chasing a ball in the back third? After its first floor bounce, if its glass rebound would fall short of your racket, aim backward and quickly tap Space or HIT (up to 0.25 seconds), releasing within racket reach before the glass. You stop immediately; your running speed contributes to the shot power. GLASS RETURN marks the opportunity. Longer backward holds still allow a lob.</span></div>
       </div>
       <h3>The glass is part of the game.</h3>
       <p>The ball must land on the opponents’ floor before their glass or fence. After that, back-glass and side-glass rebounds can follow each other in either order; only a second floor bounce ends the point. You may also return through your own glass, but never your own fence. <span id="guide-body-rule">Body touches are ignored while body-hit faults are off.</span> Consecutive team contact loses the point. This arena does not allow play outside the enclosure.</p>

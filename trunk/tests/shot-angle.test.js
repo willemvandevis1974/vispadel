@@ -6,6 +6,10 @@ import Court from '../js/Court.js';
 import Scoreboard from '../js/Scoreboard.js';
 import RallyRules from '../js/RallyRules.js';
 import Ball from '../js/Ball.js';
+import InputManager from '../js/InputManager.js';
+import KeyboardController from '../js/KeyboardController.js';
+import Player from '../js/Player.js';
+import CourtView from '../js/CourtView.js';
 
 function drive(aimX, speed = 0, assistance = 'balanced', end = -1) {
   const ball = new Ball(); ball.place(0, end * 5, 1);
@@ -13,6 +17,74 @@ function drive(aimX, speed = 0, assistance = 'balanced', end = -1) {
     { bounces: 1, wallRebound: false },
     { type: 'attack', charge: .3, aim: { x: aimX, y: 0 } }, end, assistance);
 }
+
+test('outward aim stays outward from either sideline across ordinary shot families and assistance modes', () => {
+  for (const end of [-1, 1]) for (const side of [-1, 1]) for (const width of [2.5, 4.7]) {
+    for (const depth of [3, 7]) for (const height of [1, 2.4]) for (const bounces of [0, 1]) {
+      for (const assistance of ['precise', 'balanced']) for (const type of ['neutral', 'attack', 'defense']) {
+        for (const charge of [.1, .6]) for (const amount of [.25, Math.SQRT1_2, 1]) {
+          const ball = new Ball(); ball.place(side * width, end * depth, height);
+          const player = { x: ball.x - side * .72, y: ball.y, speed: 0 };
+          const shot = new ShotSelector(23).choose(player, ball, { bounces, wallRebound: false },
+            { type, charge, aim: { x: side * amount, y: type === 'defense' ? end * .7 : -end * .7 } }, end, assistance);
+          const diagnostic = JSON.stringify({ end, side, width, depth, height, bounces, assistance, type, charge, amount, shot });
+          assert.ok(shot.velocity.x * side > 0, diagnostic);
+          assert.ok((shot.target.x - ball.x) * side > 0, diagnostic);
+          assert.ok(Math.abs(shot.target.x) < Court.HALF_WIDTH - Court.BALL_RADIUS, diagnostic);
+        }
+      }
+    }
+  }
+});
+
+test('straight aim follows the contact line and analog aim stays gradual away from the centre', () => {
+  for (const side of [-1, 1]) for (const assistance of ['precise', 'balanced']) {
+    const ball = new Ball(); ball.place(side * 3, -7, 1);
+    const player = { x: ball.x - side * .72, y: ball.y, speed: 0 };
+    const shot = amount => new ShotSelector(23).choose(player, ball, { bounces: 1, wallRebound: false },
+      { type: 'neutral', charge: .3, aim: { x: side * amount, y: 0 } }, -1, assistance);
+    assert.equal(shot(0).velocity.x, 0);
+    const small = (shot(.25).target.x - ball.x) * side, medium = (shot(.5).target.x - ball.x) * side;
+    assert.ok(small > 0 && medium > small && (shot(1).target.x - ball.x) * side > medium);
+    assert.ok(Math.abs(small * 2 - medium) < 1e-10);
+    assert.ok(shot(-1).target.x * side < 0, 'Full inward aim still opens a crosscourt shot.');
+  }
+});
+
+test('Space plus outward aim physically bounces down the sideline at both ends and in either court view', () => {
+  for (const end of [-1, 1]) for (const keepNear of [false, true]) for (const side of [-1, 1]) {
+    for (const depth of [3, 7]) for (const assistance of ['precise', 'balanced']) {
+      globalThis.window = new EventTarget(); globalThis.document = new EventTarget();
+      const view = new CourtView(); view.update(keepNear, end);
+      const input = new InputManager(() => {}, () => {}, () => true, view), controller = new KeyboardController(input);
+      const player = new Player({ id: 0, team: 0, lane: side, name: 'Test', sprite: 'pip', controller });
+      player.place(side * 3, end * depth); input.enabled = true;
+      try {
+        const key = (type, code) => {
+          const event = new Event(type, { cancelable: true }); Object.defineProperty(event, 'code', { value: code }); window.dispatchEvent(event);
+        };
+        const ball = new Ball(); ball.place(player.x + side * .72, player.y, 1);
+        const context = { player, ball, phase: 'rally', end };
+        key('keydown', side * view.sign > 0 ? 'ArrowRight' : 'ArrowLeft'); key('keydown', 'Space');
+        player.update(context, .3, assistance); key('keyup', 'Space'); player.update(context, 1 / 120, assistance);
+        assert.equal(player.pending.type, 'neutral'); assert.equal(player.speed, 0);
+        const court = new Court(), score = new Scoreboard(), events = [];
+        if (end === 1) for (let i = 0; i < 4; i++) score.award(0);
+        const rules = new RallyRules(court, score);
+        rules.beginServe({ id: 2, team: 1 }, 2.5, 0); rules.floor(-2, end * 5);
+        const shot = new ShotSelector(23).choose(player, ball, rules, player.pending, end, assistance);
+        rules.hit(player, ball, shot.name); ball.launch(shot.velocity, shot.spin);
+        const startX = ball.x;
+        const physics = new PhysicsWorld(court, (type, point) => events.push({ type, ...point }), () => .9);
+        for (let i = 0; i < 600 && !rules.result && !events.length; i++) physics.step(ball, rules, 1 / 120);
+        const diagnostic = JSON.stringify({ end, keepNear, side, depth, assistance, events, result: rules.result });
+        assert.equal(events[0]?.type, 'bounce', diagnostic);
+        assert.ok(events[0].y * end < 0 && (events[0].x - startX) * side > .2, diagnostic);
+        assert.equal(rules.result, null, diagnostic);
+      } finally { controller.dispose(); input.dispose(); }
+    }
+  }
+});
 
 test('clean sideways and diagonal shots from the back offer 10–20% more angle at either end', () => {
   for (const end of [-1, 1]) for (const aim of [-1, -Math.SQRT1_2, .5, Math.SQRT1_2, 1]) {

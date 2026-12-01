@@ -40,6 +40,7 @@ export default class InputManager {
   get touchActive() { return this.#touchActive(); }
   onReset(listener) { this.#resetListeners.add(listener); return () => this.#resetListeners.delete(listener); }
   get charge() { return Math.max(...Object.values(this.#charges)); }
+  get shotActive() { return Boolean(this.#released) || this.preview() !== null; }
   preview(end = -1) {
     const button = ['defense', 'space', 'attack'].find(type => this.#held(type) && !this.#suppressed.has(type));
     return button ? this.#command({ button, charge: this.charge, aim: this.#direction(this.preparing) }, end) : null;
@@ -65,18 +66,23 @@ export default class InputManager {
       if (!this.#suppressed.has(type)) {
         // Capture direction at release, even if more key events arrive before the next frame.
         const button = type === 'space' && this.#held('defense') ? 'defense' : type;
-        this.#released = { button, charge: this.charge, aim: this.#direction(this.preparing), planted: this.preparing };
-        // Releasing overlapping hit buttons produces one swing.
-        for (const other of Object.keys(this.#charges)) {
-          if (this.#held(other)) this.#suppressed.add(other);
-          this.#charges[other] = 0;
-        }
+        this.#releaseShot(button);
       }
       this.#suppressed.delete(type);
       this.#charges[type] = 0;
       this.#preparing = false;
       this.#touchPreparing = false;
     }
+  }
+  #releaseShot(button) {
+    this.#released = { button, charge: this.charge, aim: this.#direction(this.preparing), planted: this.preparing };
+    // One swing per press, including automatic serves and overlapping hit buttons.
+    for (const type of Object.keys(this.#charges)) {
+      if (this.#held(type)) this.#suppressed.add(type);
+      this.#charges[type] = 0;
+    }
+    this.#preparing = false;
+    this.#touchPreparing = false;
   }
   #held(type) {
     return type === 'space' ? this.#keys.has('Space') || this.#keys.has('TouchHit') : type === 'attack' ? this.#keys.has('TouchAttack') : this.#keys.has('TouchDefense');
@@ -93,9 +99,13 @@ export default class InputManager {
     return { type: release.button === 'space' ? ShotIntent.fromDirection(release.aim, end) : release.button,
       charge: release.charge, aim: { ...release.aim } };
   }
-  poll(dt, end = -1) {
+  poll(dt, end = -1, autoServe = false) {
     if (!this.#enabled) return { move: { x: 0, y: 0 }, aim: { x: 0, y: 0 }, shot: null };
     for (const type of Object.keys(this.#charges)) if (this.#held(type) && !this.#suppressed.has(type)) this.#charges[type] = Math.min(1, this.#charges[type] + dt);
+    if (autoServe && this.charge >= 1) {
+      const button = ['defense', 'space', 'attack'].find(type => this.#held(type) && !this.#suppressed.has(type));
+      this.#releaseShot(button);
+    }
     const planted = this.preparing || Boolean(this.#released?.planted);
     const move = planted ? { x: 0, y: 0 } : this.#direction();
     const aim = this.#released?.planted ? { ...this.#released.aim } : this.#direction(this.preparing);

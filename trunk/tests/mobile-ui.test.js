@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import Game from '../js/Game.js';
 import UI from '../js/UI.js';
 import Settings from '../js/Settings.js';
+import RemoteController from '../js/RemoteController.js';
 
 // Actual UI, input, game loop and rules; DOM/canvas/device APIs are small doubles.
 function harness({ width = 390, height = 844, touch = true } = {}) {
@@ -80,6 +81,32 @@ test('phone UI serves and aims through real touch bindings, shows charge and can
   game.dispose();
 });
 
+test('a quick backward touch chase previews and hits a backwall boast at either end while stopping immediately', () => {
+  for (const end of [-1, 1]) {
+    const { game, get, advance, pointer } = harness();
+    get('play-button').click(); pointer('touch-hit', 'pointerdown', 1); advance(.1); pointer('touch-hit', 'pointerup', 1); advance(.9);
+    assert.equal(game.phase, 'rally'); game.ball.stop();
+    if (end === 1) for (let i = 0; i < 6; i++) game.score.award(i % 2);
+    const player = game.players[0];
+    for (const other of game.players) if (other !== player) {
+      game.setController(other.id, new RemoteController()); other.place(3, game.score.end(other.team) * 5);
+    }
+    player.place(0, end * 7.5); advance(.05);
+    pointer('touch-stick', 'pointerdown', 2, 50, 82); advance(.25);
+    assert.ok(player.velocity.y * end > 3);
+    const before = { x: player.x, y: player.y };
+    game.rules.beginServe({ id: 2, team: 1 }, -.5, 0); game.rules.floor(.5, end * 6);
+    game.ball.place(.5, player.y + end * .8, .5); game.ball.launch({ x: 0, y: end * 3, z: 1 });
+    game.ball.advance(game.ball.position, game.ball.velocity, .3);
+    pointer('touch-hit', 'pointerdown', 3); advance(.08);
+    assert.equal(get('touch-hit-intent').textContent, 'GLASS RETURN');
+    assert.equal(player.speed, 0); assert.deepEqual({ x: player.x, y: player.y }, before);
+    pointer('touch-hit', 'pointerup', 3); advance(.04);
+    assert.equal(game.lastShot.name, 'Contrapared'); assert.equal(game.lastShot.afterGlass, false);
+    pointer('touch-stick', 'pointerup', 2); game.dispose();
+  }
+});
+
 test('rotation clears phone gestures, and returning to desktop restores the saved view and keyboard help', () => {
   const { game, settings, get, advance, pointer, resize } = harness();
   get('play-button').click(); pointer('touch-hit', 'pointerdown', 1); advance(.1); pointer('touch-hit', 'pointerup', 1); advance(.9);
@@ -119,6 +146,34 @@ test('the phone control-area score follows Arcade and Match scoring, including g
   assert.equal(get('phone-score-points').textContent, '0 : 0');
   assert.equal(get('phone-score-detail').textContent, 'G 1–0 · S 0–0');
   assert.match(get('phone-score').getAttribute('aria-label'), /Games 1 to 0/);
+  game.dispose();
+});
+
+test('rally-end popups show the reason and updated score briefly on desktop and phones', () => {
+  for (const touch of [false, true]) for (const mode of ['arcade', 'match']) {
+    const { game, get, advance, pointer } = harness({ width: touch ? 390 : 1440, height: touch ? 844 : 768, touch });
+    game.start(mode); assert.equal(get('point-toast').hidden, true);
+    pointer('touch-hit', 'pointerdown', 1); advance(.15);
+    pointer('touch-hit', 'pointerup', 1); advance(.85);
+    assert.equal(game.phase, 'rally');
+    game.rules.netTouch(game.players[2]); advance(.1);
+    assert.equal(game.phase, 'point'); assert.equal(get('point-toast').hidden, false);
+    assert.equal(get('point-detail').textContent, 'Player touched the net');
+    assert.equal(get('point-score').textContent, mode === 'arcade' ? 'YOU 1 : 0 THEM' : 'YOU 15 : 0 THEM · Games 0–0 · Sets 0–0');
+    advance(2.5); assert.equal(get('point-toast').hidden, true);
+    game.dispose();
+  }
+});
+
+test('a game-winning point shows the new games score in the popup', () => {
+  const { game, get, advance, pointer } = harness();
+  game.start('match');
+  for (let i = 0; i < 3; i++) game.score.award(0);
+  pointer('touch-hit', 'pointerdown', 1); advance(.15);
+  pointer('touch-hit', 'pointerup', 1); advance(.85);
+  game.rules.netTouch(game.players[2]); advance(.1);
+  assert.equal(get('point-title').textContent, 'Game, Reef Club.');
+  assert.equal(get('point-score').textContent, 'YOU 0 : 0 THEM · Games 1–0 · Sets 0–0');
   game.dispose();
 });
 

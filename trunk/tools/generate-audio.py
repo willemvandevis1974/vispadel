@@ -52,6 +52,20 @@ def make(name, duration, kind):
         else:
             env = math.exp(-t / (.075 if kind != 'point' else .38))
             if kind == 'racket': value = (math.sin(math.tau*(145*t+50*t*t))*.52 + noise*.7)*env
+            elif kind == 'boast':
+                # Two quick, rounded pops: a distinct contact cue below the water filter.
+                value = (math.sin(math.tau*(330*t+1700*t*t))*.40 + noise*.20)*math.exp(-t/.035)
+                age = t-.065
+                if age > 0:
+                    value += math.sin(math.tau*(720*age-1000*age*age))*.32*math.exp(-age/.035)*min(1, age/.003)
+            elif kind == 'smash':
+                # Fast downward thump plus a short, saturated crack below the water filter cutoff.
+                phase = 90*t + 100*.022*(1-math.exp(-t/.022))
+                body = math.sin(math.tau*phase)*.62*math.exp(-t/.065)
+                crack = (math.sin(math.tau*760*t)*.22*math.exp(-t/.014) +
+                         math.sin(math.tau*1190*t)*.13*math.exp(-t/.009))
+                impact = body + crack + noise*.9*math.exp(-t/.025) + rng.uniform(-1, 1)*.16*math.exp(-t/.008)
+                value = math.tanh(impact*1.7)*.82
             elif kind == 'bounce': value = (math.sin(math.tau*(110*t-30*t*t))*.42 + noise*.14)*env
             elif kind == 'glass': value = (math.sin(t*math.tau*380)*.18 + math.sin(t*math.tau*610)*.12 + noise*.20)*math.exp(-t/.15)
             elif kind == 'fence':
@@ -66,11 +80,11 @@ def make(name, duration, kind):
             else:
                 value = sum(math.sin(math.tau*freq*t)*.075 for freq in (261.63,329.63,392.0))*env
                 value += math.sin(math.tau*(420*t+210*t*t))*.08*math.exp(-t/.3)
-            value *= min(1, t/.004)
+            value *= min(1, t/(.0008 if kind == 'smash' else .004))
         fade = min(1, (duration-t)/.03)
         result.extend([value*fade, value*fade*(.98+.02*math.sin(t*.8))])
     encode(name, result)
 
-for name, duration in [('ocean', 16), ('racket', .45), ('bounce', .4), ('glass', .6), ('bubble', .55), ('point', 1.25), ('fence', .85)]:
+for name, duration in [('ocean', 16), ('racket', .45), ('bounce', .4), ('glass', .6), ('bubble', .55), ('point', 1.25), ('fence', .85), ('boast', .22), ('smash', .3)]:
     if len(sys.argv) < 3 or sys.argv[2] == name:
         make(name, duration, name)

@@ -4,6 +4,8 @@ import BallRenderer from './BallRenderer.js';
 import ChargeIndicator from './ChargeIndicator.js';
 import GameLayout from './GameLayout.js';
 import ShotSelector from './ShotSelector.js';
+import BackwallBoast from './BackwallBoast.js';
+import RacketAnimation from './RacketAnimation.js';
 
 export default class Renderer {
   static PLAYER_LOCATOR_DURATION = 4;
@@ -17,6 +19,7 @@ export default class Renderer {
   #observer;
   #lastGame;
   #layout;
+  #rackets = new RacketAnimation();
   constructor(canvas, camera, particles) {
     this.#canvas = canvas; this.#ctx = canvas.getContext('2d', { alpha: false });
     this.#camera = camera; this.#particles = particles;
@@ -36,6 +39,12 @@ export default class Renderer {
   get loadedImages() { return [...this.#images].filter(([, image]) => image.complete && image.naturalWidth).map(([name]) => name); }
   get layout() { return this.#layout; }
   impact(type, position) { this.#ballRenderer.impact(type, position); }
+  resetRackets() { this.#rackets.reset(); }
+  racketContact(player, position, time, end, receiving = false) {
+    const facing = receiving && player.lane === 1 ? -end * this.#camera.viewSign :
+      (position.x - player.x) * this.#camera.viewSign > 0 ? 1 : -1;
+    this.#rackets.contact(player, position, time, facing, receiving && player.lane === -1);
+  }
   #resize() {
     const width = this.#canvas.clientWidth, height = this.#canvas.clientHeight;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -227,12 +236,13 @@ export default class Renderer {
     if (game.phase !== 'rally') return;
     const player = game.players.find(player => player.controller.kind === 'human');
     if (!player) return;
-    const pending = player.pending;
-    const intent = game.input.preparing ? game.input.preview(game.score.end(player.team)) : pending?.planted ? pending : null;
+    const pending = player.pending, end = game.score.end(player.team);
+    const preview = player.controller.preview?.(end) ?? game.input.preview?.(end);
+    const intent = game.input.preparing ? preview : pending?.planted ? pending : null;
     if (!intent) return;
-    const end = game.score.end(player.team);
+    const boast = BackwallBoast.power(player, game.ball, game.rules, intent, end) !== null;
     const origin = this.#camera.project(player.x, player.y, .06);
-    const tip = this.#camera.project(player.x + intent.aim.x * 2, player.y - end * 2, .06);
+    const tip = this.#camera.project(player.x + intent.aim.x * 2, player.y + (boast ? end : -end) * 2, .06);
     const angle = Math.atan2(tip.y - origin.y, tip.x - origin.x);
     const color = { attack: '#fdbd83', neutral: '#e4f38c', defense: '#a5dbe9' }[intent.type];
     ctx.save(); ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
@@ -241,7 +251,7 @@ export default class Renderer {
     ctx.lineTo(tip.x - 10 * Math.cos(angle - .5), tip.y - 10 * Math.sin(angle - .5));
     ctx.lineTo(tip.x - 10 * Math.cos(angle + .5), tip.y - 10 * Math.sin(angle + .5)); ctx.closePath(); ctx.fill();
     ctx.font = '600 10px "Trebuchet MS", sans-serif'; ctx.textAlign = 'center';
-    ctx.fillText(intent.type.toUpperCase(), tip.x, tip.y - 12);
+    ctx.fillText(boast ? 'GLASS RETURN' : intent.type.toUpperCase(), tip.x, tip.y - 12);
     ctx.restore();
   }
   #serveAim(ctx, game) {
@@ -269,8 +279,9 @@ export default class Renderer {
     const receivingForehand = receiving && player.lane === 1;
     // The right-side receiver keeps its open forehand toward the net instead
     // of mirroring the whole stance as the server or ball moves across court.
-    const facing = receivingForehand ? -game.score.end(player.team) * this.#camera.viewSign :
-      (game.ball.x - player.x) * this.#camera.viewSign > 0 ? 1 : -1;
+    const contactPose = this.#rackets.pose(player, game.time);
+    const facing = contactPose?.facing ?? (receivingForehand ? -game.score.end(player.team) * this.#camera.viewSign :
+      (game.ball.x - player.x) * this.#camera.viewSign > 0 ? 1 : -1);
     const size = scale * 2.15;
     const isHuman = player.controller.kind !== 'ai';
     const serve = game.servePreview;
@@ -278,26 +289,58 @@ export default class Renderer {
     const intent = player.pending ?? (player.controller.kind === 'human' ? game.input.preview?.(game.score.end(player.team)) : null);
     const shotType = intent?.type ?? (player.swing > 0 && game.lastShot?.playerId === player.id ? game.lastShot.family : null);
     const attacking = game.phase === 'rally' && shotType === 'attack';
-    const receivingBackhand = receiving && player.lane === -1;
+    const receivingBackhand = contactPose?.backhand ?? (receiving && player.lane === -1);
+    const bodyAngle = Math.sin(player.animation)*Math.min(.055,player.speed*.015) + serveStance * .12;
     ctx.fillStyle='#01344340'; ctx.beginPath(); ctx.ellipse(p.x,p.y+1,scale*.42,scale*.19,-.1,0,Math.PI*2);ctx.fill();
     if (isHuman) {
       ctx.strokeStyle='#e4f38c';ctx.lineWidth=1.8;ctx.beginPath();ctx.ellipse(p.x,p.y,scale*.48,scale*.23,-.1,0,Math.PI*2);ctx.stroke();
       ctx.fillStyle='#e4f38c18';ctx.fill();
     }
     ctx.save();ctx.translate(p.x,p.y+bob);ctx.scale(facing,1);
-    ctx.rotate(Math.sin(player.animation)*Math.min(.055,player.speed*.015) + serveStance * .12);
-    if (image?.complete && image.naturalWidth) ctx.drawImage(image,-size*.46,-size*.88,size*.84,size);
+    ctx.rotate(bodyAngle);
     // Racket and pectoral fin rotate together, visibly gripped by the fish's fin.
-    ctx.save();ctx.translate(size*(receivingBackhand ? -.04 : .04),-size*.30);
-    if (receivingBackhand) ctx.scale(-1,1);
+    const shoulderX = size*(receivingBackhand ? -.04 : .04), shoulderY = -size*.30;
     const swing = player.swing;
     const readyAngle = attacking ? -.65 : -.15;
     const swingArc = attacking ? -.15 : -.65;
-    ctx.rotate(readyAngle + Math.sin(swing*Math.PI)*swingArc + serveStance * .35);
+    let angle = readyAngle + Math.sin(swing*Math.PI)*swingArc + serveStance * .35;
+    let extension = 0;
+    // Aim the artwork at a confirmed contact, or prepare toward a nearby ball.
+    // This transform has no bearing on the simulation's reach or timing.
+    const preparing = player.pending && game.rules?.lastTeam !== player.team &&
+      MathUtils.distance(player, game.ball) < 1.65 && game.ball.z >= .12 && game.ball.z <= 4.2;
+    const target = contactPose?.position ?? (preparing ? game.ball : null);
+    if (target) {
+      const q = this.#camera.project(target.x,target.y,target.z);
+      const dx = (q.x-p.x)*facing, dy = q.y-p.y-bob;
+      const side = receivingBackhand ? -1 : 1;
+      const localX = (dx*Math.cos(bodyAngle)+dy*Math.sin(bodyAngle)-shoulderX)*side;
+      const localY = -dx*Math.sin(bodyAngle)+dy*Math.cos(bodyAngle)-shoulderY;
+      const weight = contactPose?.weight ?? .8;
+      const x = MathUtils.lerp(Math.cos(angle)*scale*.76,localX,weight);
+      const y = MathUtils.lerp(Math.sin(angle)*scale*.76,localY,weight);
+      angle = Math.atan2(y,x) + (contactPose?.followThrough ?? 0);
+      extension = Math.hypot(x,y)-scale*.76;
+    }
+    const drawFish = () => {
+      if (image?.complete && image.naturalWidth) ctx.drawImage(image,-size*.46,-size*.88,size*.84,size);
+    };
+    const positionRacket = () => {
+      ctx.translate(shoulderX,shoulderY);
+      if (receivingBackhand) ctx.scale(-1,1);
+      ctx.rotate(angle);ctx.translate(extension,0);
+    };
+    // A raised fin passes behind the head so overheads keep the eye visible.
+    const raised = target && Math.sin(angle)*(extension+scale*.76) < -scale*.65;
+    if (!raised) drawFish();
+    ctx.save();positionRacket();
     ctx.strokeStyle=player.team===0?'#fdbd83':'#b4dcd8';ctx.lineWidth=scale*.11;ctx.lineCap='round';
     // The left receiver reaches across its body to hold the backhand ready,
     // while its head continues to face the incoming serve.
-    ctx.beginPath();ctx.moveTo(-scale*(receivingBackhand ? .5 : .05),0);ctx.lineTo(scale*.24,-scale*.02);ctx.stroke();
+    ctx.beginPath();ctx.moveTo(-extension-scale*(receivingBackhand ? .5 : .05),0);ctx.lineTo(scale*.24,-scale*.02);ctx.stroke();
+    if (raised) {
+      ctx.restore();drawFish();ctx.save();positionRacket();
+    }
     // Keep the grip exposed between the fin and the broad face. The face sits
     // beside the fish, and the compact swing leaves its eye and torso visible.
     ctx.strokeStyle='#173e45';ctx.lineWidth=scale*.085;ctx.beginPath();ctx.moveTo(scale*.22,0);ctx.lineTo(scale*.42,0);ctx.stroke();

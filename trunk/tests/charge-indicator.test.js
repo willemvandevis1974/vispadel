@@ -84,17 +84,17 @@ test('qualifying finish opportunities show a distinct por tres/cuatro indicator 
   }
 });
 
-test('the finish indicator follows the extra metre in Easy and updates immediately with difficulty', () => {
-  for (const end of [-1, 1]) {
+test('the finish indicator follows the expanded Medium and Easy distance and updates immediately with difficulty', () => {
+  for (const end of [-1, 1]) for (const depth of [2.6, 3]) {
     const { game, input, player, key } = charging(end, 'attack', .9);
-    player.place(0, end * 2.7); game.ball.place(.95, player.y, 3);
+    player.place(0, end * depth); game.ball.place(.95, player.y, 3);
     game.ball.launch({ x: 0, y: 0, z: 0 }); game.ball.advance(game.ball.position, game.ball.velocity, .3);
     key('keydown', 'Space'); key('keydown', end < 0 ? 'KeyW' : 'KeyS'); input.poll(.9, end);
     for (const difficulty of ['easy', 'medium', 'hard', 'easy']) {
       game.settings.set('aiDifficulty', difficulty);
       const indicator = ChargeIndicator.state(game);
       const shot = new ShotSelector().choose(player, game.ball, game.rules, input.preview(end), end, 'balanced', { difficulty });
-      assert.equal(indicator.finishReady, difficulty === 'easy');
+      assert.equal(indicator.finishReady, difficulty !== 'hard');
       assert.equal(Boolean(shot.finish), indicator.finishReady);
     }
     input.dispose();

@@ -126,12 +126,20 @@ try {
         check(`Sideways Space stays neutral at end ${end}`,label()==='NEUTRAL');
         key('keyup','Space');key('keyup','ArrowLeft');w.__advance(.15);
         check(`Release clears the intention preview at end ${end}`,d.querySelector('#shot-charge-status').hidden);
-        game.players[0].place(0,end*9);
-        key('keydown','Space');key('keydown',backward);w.__advance(.75);
-        check(`Deliberate back-glass gesture is previewed at end ${end}`,label()==='GLASS RETURN');
-        key('keyup','Space');key('keyup',backward);w.__advance(.15);
+        game.ball.stop();game.players[0].place(0,end*7.5);
+        key('keydown',backward);w.__advance(.25);
+        const chasePosition={x:game.players[0].x,y:game.players[0].y};
+        game.rules.beginServe({id:2,team:1},-.5,0);game.rules.floor(.5,end*6);
+        game.ball.place(.5,chasePosition.y+end*.8,.5);game.ball.launch({x:0,y:end*3,z:1});
+        game.ball.advance(game.ball.position,game.ball.velocity,.3);
+        key('keydown','Space');w.__advance(.08);
+        check(`Quick chase boasts are previewed at end ${end}`,label()==='GLASS RETURN');
+        check(`Chase tap still stops immediately at end ${end}`,game.players[0].y===chasePosition.y&&game.players[0].speed===0);
+        key('keyup','Space');key('keyup',backward);w.__advance(.04);
+        check(`Quick chase tap hits a boast at end ${end}`,game.snapshot().lastShot?.name==='Contrapared');
+        game.ball.stop();
       }
-      check('Guide explains direction, neutral holds, and the wall-return gesture',d.querySelector('.guide-controls').textContent.includes('relative to the net')&&d.querySelector('.stroke-table').textContent.includes('0.65 seconds'));
+      check('Guide explains direction, neutral holds, and the wall-return gesture',d.querySelector('.guide-controls').textContent.includes('relative to the net')&&d.querySelector('.stroke-table').textContent.includes('0.25 seconds'));
     }
     game.pause();check('Pause opens menu',d.querySelector('#menu-dialog').open);
     check('Retired movement and camera settings are removed',!d.querySelector('#shot-controls')&&!d.querySelector('#camera-setting'));
@@ -214,7 +222,7 @@ try {
   }
   if(!['welcome','layout'].includes(parameters.get('scene'))&&parameters.get('audio')!=='skip') {
     await game.whenAudioReady();
-    report.audio=game.audioDiagnostics;check('Seven MP3 assets including metallic fence decode',game.audioAssets.length===7&&game.audioAssets.includes('fence'));
+    report.audio=game.audioDiagnostics;check('Nine MP3 assets including fence, boast and smash decode',game.audioAssets.length===9&&game.audioAssets.includes('fence')&&game.audioAssets.includes('boast')&&game.audioAssets.includes('smash'));
   }
   await wait(150);w.__advance(.1);
   if(game.phase!=='ready') {
