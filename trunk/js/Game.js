@@ -277,6 +277,8 @@ export default class Game {
     if (distance > config.reach || this.#ball.z < .12) return;
     const end = this.#score.end(player.team);
     if (this.#ball.y * end < -.65) return;
+    const assistance = player.controller.kind === 'ai' ? 'balanced' : this.#settings.get('assistance');
+    if (ShotSelector.sidewallStatus(player, this.#ball, this.#rules, pending, end, assistance)?.wait > 0) return;
     const difficulty = this.#settings.get('aiDifficulty');
     if (this.#shots.shouldWaitForFinish(player, this.#ball, this.#rules, pending, end, difficulty)) return;
     if (this.#ball.z > ShotSelector.contactHeightLimit(player, this.#ball, this.#rules, pending, end, 23, difficulty)) return;
@@ -294,7 +296,8 @@ export default class Game {
     this.#stats.hits++; this.#stats.rally++; this.#stats.bestRally = Math.max(this.#stats.bestRally, this.#stats.rally);
     this.#lastShot = { name: shot.name, player: player.name, playerId: player.id, family: shot.family, quality: shot.quality,
       finish: shot.finish ?? null, contactHeight: this.#ball.z, afterGlass, time: this.#time };
-    this.#effect('racket', this.#ball.position, shot.name === 'Smash' ? 'smash' : shot.name === 'Contrapared' ? 'boast' : 'racket'); this.#planAge = 0;
+    this.#effect('racket', this.#ball.position, shot.name === 'Smash' ? 'smash' :
+      shot.name === 'Sidewall boast' ? 'sidewall-boast' : shot.name === 'Contrapared' ? 'boast' : 'racket'); this.#planAge = 0;
     this.#emit('hit', this.#lastShot);
   }
   #effect(type, position, sound = null) {

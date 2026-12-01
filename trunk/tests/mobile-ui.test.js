@@ -5,6 +5,7 @@ import Game from '../js/Game.js';
 import UI from '../js/UI.js';
 import Settings from '../js/Settings.js';
 import RemoteController from '../js/RemoteController.js';
+import PhysicsWorld from '../js/PhysicsWorld.js';
 
 // Actual UI, input, game loop and rules; DOM/canvas/device APIs are small doubles.
 function harness({ width = 390, height = 844, touch = true } = {}) {
@@ -104,6 +105,58 @@ test('a quick backward touch chase previews and hits a backwall boast at either 
     pointer('touch-hit', 'pointerup', 3); advance(.04);
     assert.equal(game.lastShot.name, 'Contrapared'); assert.equal(game.lastShot.afterGlass, false);
     pointer('touch-stick', 'pointerup', 2); game.dispose();
+  }
+});
+
+test('touch outward aiming previews and releases all three sidewall trajectories at either end', () => {
+  for (const end of [-1, 1]) for (const side of [-1, 1]) for (const [type, trajectory, stickY] of [
+    ['attack', 'Flat', 26], ['neutral', 'Neutral', 50], ['defense', 'Lob', 74]
+  ]) {
+    const { game, get, advance, pointer } = harness();
+    try {
+      get('play-button').click(); pointer('touch-hit', 'pointerdown', 1); advance(.1); pointer('touch-hit', 'pointerup', 1); advance(.9);
+      assert.equal(game.phase, 'rally'); game.ball.stop();
+      if (end === 1) for (let i = 0; i < 6; i++) game.score.award(i % 2);
+      const player = game.players[0]; player.place(side * 4, end * 8);
+      game.setController(1, new RemoteController()); game.players[1].place(-side * 3, end * 5); advance(.05);
+      pointer('touch-hit', 'pointerdown', 3);
+      pointer('touch-stick', 'pointerdown', 2, 50 + side * game.viewSign * (type === 'neutral' ? 32 : 24), stickY); advance(.6);
+      game.rules.beginServe({ id: 2, team: 1 }, -side * 2, 0); game.rules.floor(side * 2, end * 5);
+      game.ball.place(side * 4.7, player.y, 1.1); game.ball.launch({ x: 0, y: 0, z: 0 });
+      game.ball.advance(game.ball.position, game.ball.velocity, .3); advance(.04);
+      assert.equal(get('touch-hit-intent').textContent, 'SIDE GLASS');
+      assert.ok(get('shot-charge-status').getAttribute('aria-valuetext').includes(trajectory));
+      assert.equal(player.speed, 0);
+      pointer('touch-hit', 'pointerup', 3); advance(.04);
+      assert.equal(game.lastShot.name, 'Sidewall boast'); assert.equal(game.lastShot.family, type);
+      pointer('touch-stick', 'pointerup', 2);
+    } finally { game.dispose(); }
+  }
+});
+
+test('touch releases can wait for an approaching ball instead of sending it down the sideline', () => {
+  for (const end of [-1, 1]) for (const side of [-1, 1]) for (const [type, stickY] of [
+    ['attack', 26], ['neutral', 50], ['defense', 74]
+  ]) {
+    const { game, get, advance, pointer } = harness();
+    try {
+      get('play-button').click(); pointer('touch-hit', 'pointerdown', 1); advance(.1); pointer('touch-hit', 'pointerup', 1); advance(.9);
+      game.ball.stop(); if (end === 1) for (let i = 0; i < 6; i++) game.score.award(i % 2);
+      const player = game.players[0]; player.place(side * 3.8, end * 8.2);
+      game.setController(1, new RemoteController()); game.players[1].place(-side * 3, end * 5); advance(.05);
+      game.rules.beginServe({ id: 2, team: 1 }, -side * 2, 0); game.rules.floor(side * 2, end * 5);
+      const start = { x: side * .8, y: end * 6.4, z: 1.3 };
+      game.ball.place(start.x, start.y, start.z);
+      game.ball.launch(PhysicsWorld.solve(start, { x: side * 4.4, y: player.y, z: 1 }, .75));
+      pointer('touch-hit', 'pointerdown', 3);
+      pointer('touch-stick', 'pointerdown', 2, 50 + side * game.viewSign * (type === 'neutral' ? 32 : 24), stickY); advance(.6);
+      assert.ok(Math.abs(game.ball.x) < 4.4);
+      assert.equal(get('touch-hit-intent').textContent, 'SIDE GLASS');
+      let contact = null; game.on('hit', shot => { if (shot.playerId === 0) contact = { shot, x: game.ball.x }; });
+      pointer('touch-hit', 'pointerup', 3); pointer('touch-stick', 'pointerup', 2); advance(.25);
+      assert.equal(contact?.shot.name, 'Sidewall boast'); assert.equal(contact.shot.family, type);
+      assert.ok(Math.abs(contact.x) >= 4.4, 'The buffered shot still contacts within 60 cm.');
+    } finally { game.dispose(); }
   }
 });
 

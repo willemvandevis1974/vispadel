@@ -89,6 +89,21 @@ test('rushed high-speed reaches miss more often than comfortable slow contacts, 
   assert.ok(misses.slow < 40 && misses.fast < 160, JSON.stringify(misses));
 });
 
+test('routine contacts are attempted even while advancing and when the seeded error roll would miss', () => {
+  for (const end of [-1, 1]) for (const pace of [4, 6, 7]) for (const difficulty of ['easy', 'medium', 'hard']) for (let seed = 1; seed <= 60; seed++) {
+    const ai = new AIController(seed * 7919), ball = new Ball();
+    const player = { id: 2, team: 1, lane: -end, x: 2.72, y: end * 5,
+      speed: 4.4, velocity: { x: 0, y: -end * 4.4 } };
+    ball.place(2, end * 5, 1.3); ball.launch({ x: 0, y: end * pace, z: 2 });
+    ball.advance(ball.position, ball.velocity, .6);
+    const rules = { lastTeam: 0, service: false };
+    const command = ai.sample({ player, ball, end, phase: 'rally', difficulty, chaser: 2,
+      rules, intercept: ball.position }, 1 / 120);
+    assert.ok(ai.contactPressure(player, ball, rules, difficulty) < AIShotPressure.BLOCK_PRESSURE);
+    assert.ok(command.shot, JSON.stringify({ end, pace, difficulty, seed }));
+  }
+});
+
 test('pressure is reassessed at actual contact, stays deterministic, and surface contacts do not restart preparation', () => {
   const fixture = contact({ speed: 0 }), { player, ball, pressure } = fixture;
   const before = fixture.value();

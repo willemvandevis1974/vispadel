@@ -1,4 +1,5 @@
 export default class AudioManager {
+  static SIDEWALL_BOAST_RATE = 1.35;
   #settings;
   #context;
   #master;
@@ -52,8 +53,10 @@ export default class AudioManager {
     return source;
   }
   play(name, x = 0, gain = 1) {
-    if (!this.#active || !this.#settings.get('sound') || !this.#buffers.has(name) || this.#context?.state !== 'running') return;
-    this.#source(name, x / 6, gain, 0.96 + Math.random() * 0.08).start();
+    const sidewall = name === 'sidewall-boast', sample = sidewall ? 'boast' : name;
+    if (!this.#active || !this.#settings.get('sound') || !this.#buffers.has(sample) || this.#context?.state !== 'running') return;
+    const pitch = sidewall ? AudioManager.SIDEWALL_BOAST_RATE : 1;
+    this.#source(sample, x / 6, gain, pitch * (0.96 + Math.random() * 0.08)).start();
   }
   pause() { this.#active = false; this.#volume(); }
   resume() { this.#active = true; this.#context?.resume().catch(() => {}); this.#volume(); }

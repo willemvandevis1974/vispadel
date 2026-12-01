@@ -1,5 +1,6 @@
 import MathUtils from './MathUtils.js';
 import BackwallBoast from './BackwallBoast.js';
+import SidewallBoast from './SidewallBoast.js';
 import ShotSelector from './ShotSelector.js';
 
 /** Shot power next to the controlled fish, shared with its accessible description. */
@@ -15,25 +16,28 @@ export default class ChargeIndicator {
     const serving = game.phase === 'serve';
     const serve = serving ? game.servePreview : null;
     if (serving && (serve?.server !== player.id || game.serveToss >= 0)) return null;
-    const charge = MathUtils.clamp(intent.charge, 0, 1), type = serving ? 'serve' : intent.type;
+    const sidewall = !serving && ShotSelector.sidewallStatus(player, game.ball, game.rules, intent, end, game.settings.get('assistance'));
+    const charge = MathUtils.clamp(intent.charge, 0, 1), type = serving ? 'serve' : sidewall ? sidewall.family : intent.type;
     const overhit = serving && charge > serve.safeCharge;
     let threshold = serving ? serve.safeCharge : type === 'attack' ? ShotSelector.SMASH_CHARGE : null;
     const ball = game.ball, rules = game.rules;
     const heightLimit = ShotSelector.contactHeightLimit(player, ball, rules, intent, end, 23, game.settings.get('aiDifficulty'));
-    const ready = type === 'attack' && charge > ShotSelector.SMASH_CHARGE && ball.active && ball.age >= .18 &&
+    const ready = !sidewall && type === 'attack' && charge > ShotSelector.SMASH_CHARGE && ball.active && ball.age >= .18 &&
       ball.z >= ShotSelector.HIGH_CONTACT && ball.z <= heightLimit && !rules.wallRebound &&
       rules.lastTeam !== player.team && (!rules.service || (rules.landed && rules.receiver === player.id)) &&
       ball.y * end >= -.65 && MathUtils.distance(player, ball) <= ShotSelector.ASSISTANCE[game.settings.get('assistance')].reach;
-    const wallDefense = !serving && BackwallBoast.power(player, ball, rules, intent, end) !== null;
+    const wallDefense = !serving && !sidewall && BackwallBoast.power(player, ball, rules, intent, end) !== null;
     const finish = !serving && ready ? ShotSelector.finishStatus(player, ball, rules, intent, end, 23, game.settings.get('aiDifficulty')) : null;
     const finishReady = Boolean(finish?.ready);
     if (finishReady) threshold = finish.threshold;
-    const label = serving ? (overhit ? 'OVERHIT RISK' : 'SERVE POWER') : wallDefense ? 'GLASS RETURN' : type.toUpperCase();
-    const hint = serving ? `${serve.trajectoryLabel} serve` : finishReady ? `${finish.kind} ready` : ready ? 'Smash ready' :
+    if (sidewall) threshold = SidewallBoast.FULL_POWER_CHARGE;
+    const label = serving ? (overhit ? 'OVERHIT RISK' : 'SERVE POWER') : sidewall ? 'SIDE GLASS' : wallDefense ? 'GLASS RETURN' : type.toUpperCase();
+    const hint = serving ? `${serve.trajectoryLabel} serve` : sidewall ? `${sidewall.trajectory} diagonal · Charge for distance` :
+      finishReady ? `${finish.kind} ready` : ready ? 'Smash ready' :
       type === 'attack' && charge > ShotSelector.SMASH_CHARGE ? 'Smash power' :
       wallDefense ? 'Quick release · Own glass' : type === 'defense' && charge > .3 ? 'Lob' : 'Release to swing';
     return { player, type, charge, threshold, ready, finishReady, finishKind: finishReady ? finish.kind : null, overhit, label, hint,
-      color: overhit ? ChargeIndicator.COLORS.overhit : finishReady ? '#7cf4ce' : ChargeIndicator.COLORS[intent.type] };
+      color: overhit ? ChargeIndicator.COLORS.overhit : finishReady ? '#7cf4ce' : ChargeIndicator.COLORS[serving ? intent.type : type] };
   }
 
   static draw(ctx, camera, state) {

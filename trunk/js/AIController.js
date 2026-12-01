@@ -84,13 +84,13 @@ export default class AIController extends PlayerController {
       const canReceive = !rules.service || (rules.landed && player.id === rules.receiver);
       const response = this.#response;
       if (!this.#waitingForGlass && canReceive && ball.y * end > 0 && distance < response.reach && ball.z < response.maxHeight && ball.z > response.minHeight && ball.age > response.minAge && !this.#cooldown) {
-        // Legal glass rebounds stay playable when they reach the racket. Footwork
-        // and contact quality handle difficult returns without a random refusal.
+        // Routine contacts and legal glass rebounds stay playable. Running
+        // forward alone must not trigger a random refusal of a soft bounce.
         const pressure = this.contactPressure(player, ball, rules, difficulty);
         const desperate = MathUtils.clamp((pressure - AIShotPressure.BLOCK_PRESSURE) / (1 - AIShotPressure.BLOCK_PRESSURE), 0, 1);
         // Keep chasing after a miss. A gentle ball leaves time to reset the
         // racket and try again; missing a faster contact costs more recovery.
-        if (this.#random() < .085 + .35 * desperate ** 2 && !rules.wallRebound) {
+        if (this.#random() < .085 + .35 * desperate ** 2 && pressure > AIShotPressure.BLOCK_PRESSURE && !rules.wallRebound) {
           const velocity = ball.velocity;
           const slow = Math.hypot(velocity.x, velocity.y, velocity.z) < AIController.SLOW_BALL_SPEED;
           this.#cooldown = slow ? response.cooldown : 2;

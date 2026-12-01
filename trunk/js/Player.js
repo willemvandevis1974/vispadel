@@ -1,4 +1,5 @@
 import MathUtils from './MathUtils.js';
+import ShotSelector from './ShotSelector.js';
 
 export default class Player {
   #id;
@@ -49,7 +50,8 @@ export default class Player {
     if (this.#pending) { this.#pending.life -= dt; this.#pending.age += dt; if (this.#pending.life < 0) this.#pending = null; }
     this.#lastAim = command.aim;
     if (command.shot && this.#cooldown === 0) {
-      this.#pending = { ...command.shot, aim: { ...(command.shot.aim ?? command.aim) }, planted: Boolean(command.planted), age: 0, life: ({ precise: 0.08, balanced: 0.20 })[assistance] };
+      this.#pending = { ...command.shot, aim: { ...(command.shot.aim ?? command.aim) }, planted: Boolean(command.planted), age: 0,
+        life: ShotSelector.ASSISTANCE[assistance].swingBuffer };
       this.#swing = 1;
     }
     if (context.phase !== 'rally') return;

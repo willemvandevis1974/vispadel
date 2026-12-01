@@ -8,6 +8,8 @@ import RemoteController from '../js/RemoteController.js';
 import AudioManager from '../js/AudioManager.js';
 import PhysicsWorld from '../js/PhysicsWorld.js';
 import ShotSelector from '../js/ShotSelector.js';
+import ChargeIndicator from '../js/ChargeIndicator.js';
+import MathUtils from '../js/MathUtils.js';
 
 // A canvas/device double lets the actual game loop run deterministically in Node.
 // Physics, players, controllers, rules, and scoring are all the production classes.
@@ -70,7 +72,7 @@ test('AI keeps straight back-glass plans through reaction and returns the reboun
     game.dispose();
   }
 });
-test('AI recovers a slow ball behind its position after a missed swing instead of abandoning the chase',()=>{
+test('AI returns slow balls behind its position without abandoning the chase',()=>{
   for(const end of [-1,1])for(const side of [-1,1])for(const pace of [1,2,3])for(const seed of [18,22,26]){
     const {game,advance,key}=harness();game.start();
     try{
@@ -86,11 +88,37 @@ test('AI recovers a slow ball behind its position after a missed swing instead o
       game.ball.place(side*2,end*5.1,1.3);game.ball.launch({x:0,y:end*pace,z:4});
       game.ball.advance(game.ball.position,game.ball.velocity,.5);
       const returns=[];game.on('hit',shot=>{if(shot.playerId===0||shot.playerId===1)returns.push(shot);});
-      advance(.45);
-      assert.equal(returns.length,0,'The seeded first swing is missed; recovery must be tested afterward.');
-      advance(1.2);
+      advance(1.65);
       assert.ok(returns.length>0,JSON.stringify({end,side,pace,seed,snapshot:game.snapshot()}));
-      assert.equal(returns[0].playerId,0,'The original chaser gets back into position and retries.');
+      assert.equal(returns[0].playerId,0,'The original chaser gets back into position for the return.');
+    }finally{game.dispose();}
+  }
+});
+test('advancing AI returns routine soft bounces passing beside it at both ends and lanes',()=>{
+  for(const end of [-1,1])for(const side of [-1,1])for(const pace of [4,6,7])for(const height of [.4,1.3])for(const seed of [18,22,26]){
+    const {game,advance,key}=harness();game.start();
+    try{
+      key('keydown','Space');advance(.05);key('keyup','Space');advance(.85);
+      assert.equal(game.phase,'rally');game.ball.stop();
+      if(end===1)for(let i=0;i<6;i++)game.score.award(i%2);
+      const player=game.players[0],partner=game.players[1],lane=-end*side;
+      game.setController(0,new AIController(seed));game.setController(1,new AIController(seed+100));
+      player.setLane(lane);partner.setLane(-lane);
+      player.place(side*2.72,end*5.2);partner.place(-side*2.35,end*5.2);
+      for(const opponent of game.players.slice(2)){
+        game.setController(opponent.id,new RemoteController());opponent.place(opponent.x,-end*7);
+      }
+      game.rules.beginServe({id:2,team:1},-side*2.5,0);game.rules.floor(side*2,end*5);
+      game.rules.hit(player,{y:end*5});
+      game.ball.place(side*2,-end*3,2);game.ball.launch({x:0,y:-end,z:0});advance(.25);
+      assert.ok(player.velocity.y*end<-3,'The fish must already be running toward the net.');
+      game.rules.hit({id:2,team:1},{y:-end*3});
+      game.ball.place(side*2,end*4.2,height);game.ball.launch({x:0,y:end*pace,z:-1});
+      game.ball.advance(game.ball.position,game.ball.velocity,.4);
+      const returns=[];game.on('hit',shot=>{if(shot.playerId<2)returns.push(shot);});
+      advance(1.5);
+      assert.ok(returns.length>0,JSON.stringify({end,side,pace,height,seed,snapshot:game.snapshot()}));
+      assert.equal(returns[0].playerId,0,'The nearby advancing fish takes the playable ball.');
     }finally{game.dispose();}
   }
 });
@@ -195,7 +223,10 @@ test('new games select four distinct fish names while player identities and artw
   }
   game.dispose();
 });
-test('arcade runs through to a finished result, then can be restarted',()=>{
+test('arcade runs through to a finished result, then can be restarted',t=>{
+  // Mesh kicks use Math.random in live play. Seed them as well as the AI so
+  // this full-game lifecycle check has a reproducible rally sequence.
+  t.mock.method(Math,'random',MathUtils.seeded(23));
   const {game,advance}=harness();game.setController(0,new AIController(124));game.start();
   for(let i=0;i<120&&game.phase!=='finished';i++)advance(10);
   assert.equal(game.phase,'finished',JSON.stringify(game.snapshot()));
@@ -260,6 +291,71 @@ test('a running backward tap stops immediately and returns a weak ball through o
       if(game.rules.lastTeam===0){glass ||= game.rules.glassContacts>0;crossed ||= game.ball.y*end<0;}
     });
     assert.ok(glass&&crossed,JSON.stringify({end,keepNear,assistance,glass,crossed,snapshot:game.snapshot()}));game.dispose();
+  }
+});
+test('sidewall boasts use real Space aiming, preview and distinct sound with active defenders at either end and view',()=>{
+  for(const end of [-1,1])for(const side of [-1,1])for(const keepNear of [false,true]){
+    for(const assistance of ['precise','balanced'])for(const [type,trajectory] of [['attack','Flat'],['neutral','Neutral'],['defense','Lob']]){
+      const {game,advance,key,settings}=harness();settings.set('keepNear',keepNear);settings.set('assistance',assistance);game.start();
+      try{
+        key('keydown','Space');advance(.05);key('keyup','Space');advance(.85);assert.equal(game.phase,'rally');game.ball.stop();
+        if(end===1)for(let i=0;i<6;i++)game.score.award(i%2);
+        const player=game.players[0];game.setController(1,new RemoteController());
+        player.place(side*4,end*8);game.players[1].place(-side*3,end*5);
+        game.players[2].place(-2.3,-end*5.5);game.players[3].place(2.3,-end*5.5);advance(.05);
+        const sign=game.viewSign,sideKey=side*sign>0?'ArrowRight':'ArrowLeft';
+        const direction=type==='neutral'?0:(type==='attack'?-end:end)*sign;
+        const depthKey=direction>0?'ArrowUp':'ArrowDown';
+        key('keydown','Space');key('keydown',sideKey);if(direction)key('keydown',depthKey);advance(.6);
+        assert.equal(player.speed,0);
+        game.rules.beginServe({id:2,team:1},-side*2,0);game.rules.floor(side*2,end*5);
+        game.ball.place(side*4.7,player.y,1.1);game.ball.launch({x:0,y:0,z:0});game.ball.advance(game.ball.position,game.ball.velocity,.3);
+        const indicator=ChargeIndicator.state(game);
+        assert.equal(indicator.label,'SIDE GLASS');assert.equal(indicator.type,type);assert.ok(indicator.hint.startsWith(trajectory));
+        assert.equal(indicator.ready,false);assert.equal(indicator.finishReady,false);
+        let hit=null;game.on('hit',shot=>{if(shot.playerId===0)hit=shot;});
+        const play=AudioManager.prototype.play,sounds=[];
+        AudioManager.prototype.play=name=>sounds.push(name);
+        try{key('keyup','Space');advance(.05);}
+        finally{AudioManager.prototype.play=play;}
+        key('keyup',sideKey);if(direction)key('keyup',depthKey);
+        const diagnostic=()=>JSON.stringify({end,side,keepNear,assistance,type,snapshot:game.snapshot()});
+        assert.equal(hit?.name,'Sidewall boast',diagnostic());assert.equal(hit.family,type);
+        assert.deepEqual(sounds.filter(name=>['sidewall-boast','boast','racket','smash'].includes(name)),['sidewall-boast']);
+        let glass=game.rules.glassContacts>0,crossed=false;
+        advance(2,()=>{if(game.rules.lastTeam===0){glass ||= game.rules.glassContacts>0;crossed ||= game.ball.y*end<0;}});
+        assert.ok(glass&&crossed,diagnostic());
+        assert.equal(game.players[2].controller.kind,'ai');assert.equal(game.players[3].controller.kind,'ai');
+      }finally{game.dispose();}
+    }
+  }
+});
+test('slightly early Space releases wait for a moving ball to enter the 60 cm sidewall zone',()=>{
+  for(const end of [-1,1])for(const side of [-1,1])for(const keepNear of [false,true]){
+    for(const assistance of ['precise','balanced'])for(const type of ['attack','neutral','defense']){
+      const {game,advance,key,settings}=harness();settings.set('keepNear',keepNear);settings.set('assistance',assistance);game.start();
+      try{
+        key('keydown','Space');advance(.05);key('keyup','Space');advance(.85);game.ball.stop();
+        if(end===1)for(let i=0;i<6;i++)game.score.award(i%2);
+        const player=game.players[0];game.setController(1,new RemoteController());
+        player.place(side*3.8,end*8.2);game.players[1].place(-side*3,end*5);advance(.05);
+        game.rules.beginServe({id:2,team:1},-side*2,0);game.rules.floor(side*2,end*5);
+        const early=assistance==='precise'?.05:.15,charge=.6;
+        const start={x:side*.8,y:end*6.4,z:1.3},entry={x:side*4.4,y:player.y,z:1};
+        game.ball.place(start.x,start.y,start.z);game.ball.launch(PhysicsWorld.solve(start,entry,charge+early));
+        const sign=game.viewSign,sideKey=side*sign>0?'ArrowRight':'ArrowLeft';
+        const direction=type==='neutral'?0:(type==='attack'?-end:end)*sign,depthKey=direction>0?'ArrowUp':'ArrowDown';
+        key('keydown','Space');key('keydown',sideKey);if(direction)key('keydown',depthKey);advance(charge);
+        assert.ok(Math.abs(game.ball.x)<4.4,'Release happens before eligibility, while the ball is moving.');
+        assert.ok(Math.hypot(game.ball.x-player.x,game.ball.y-player.y)<1.1,'The ordinary shot could already make contact.');
+        assert.equal(ChargeIndicator.state(game).label,'SIDE GLASS','The cue appears in time for an early release.');
+        const hits=[];game.on('hit',shot=>{if(shot.playerId===0)hits.push({...shot,contact:game.ball.position});});
+        key('keyup','Space');key('keyup',sideKey);if(direction)key('keyup',depthKey);advance(.25);
+        const diagnostic=JSON.stringify({end,side,keepNear,assistance,type,hits,snapshot:game.snapshot()});
+        assert.equal(hits.length,1,diagnostic);assert.equal(hits[0].name,'Sidewall boast',diagnostic);
+        assert.equal(hits[0].family,type,diagnostic);assert.ok(Math.abs(hits[0].contact.x)>=4.4,diagnostic);
+      }finally{game.dispose();}
+    }
   }
 });
 test('directional Space produces the selected strokes through the real game loop at both ends',()=>{

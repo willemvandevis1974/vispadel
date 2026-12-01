@@ -2,6 +2,7 @@ import MathUtils from './MathUtils.js';
 import PhysicsWorld from './PhysicsWorld.js';
 import WallReturnPlanner from './WallReturnPlanner.js';
 import BackwallBoast from './BackwallBoast.js';
+import SidewallBoast from './SidewallBoast.js';
 import Court from './Court.js';
 import AIShotVariation from './AIShotVariation.js';
 import AIShotPressure from './AIShotPressure.js';
@@ -14,7 +15,9 @@ export default class ShotSelector {
   static MEDIUM_FINISH_DISTANCE_BONUS = 1;
   static EASY_OVERHEAD = Object.freeze({ contactHeight: 2, maxContactHeight: 4, lift: .55, waitTime: .22, flightFactor: .7 });
   static CLEAN_AIM = Object.freeze({ minQuality: .8, fullQuality: .95, bonus: .15 });
+  static LOB_AIM = Object.freeze({ fullAim: Math.SQRT1_2 });
   static LOB_POWER = Object.freeze({ controlledCharge: .6, fullRange: 18.7 });
+  static DEFENSE_TOUCH = Object.freeze({ shortDepth: 1.9, fullCharge: .3 });
   static FENCE_AIM = Object.freeze({
     minQuality: .7, fullQuality: .9, minAim: .45, fullAim: Math.SQRT1_2,
     fullDistance: 3.5, maxDistance: 5, width: 4.2, depth: 2.5, pace: .825
@@ -24,8 +27,8 @@ export default class ShotSelector {
     flightTime: .17, sideRiseTime: .36, backRiseTime: .55
   });
   static ASSISTANCE = Object.freeze({
-    precise: { reach: 1.1, aimAssist: 0, error: 1 },
-    balanced: { reach: 1.42, aimAssist: 0.45, error: 0.48 }
+    precise: { reach: 1.1, aimAssist: 0, error: 1, swingBuffer: .08 },
+    balanced: { reach: 1.42, aimAssist: 0.45, error: 0.48, swingBuffer: .20 }
   });
   #random;
   #wallReturns = new WallReturnPlanner();
@@ -34,6 +37,11 @@ export default class ShotSelector {
   constructor(seed = 23) { this.#seed = seed; this.#random = MathUtils.seeded(seed); this.#aiVariation = new AIShotVariation(seed + 1471); }
   static contactQuality(player, ball) {
     return MathUtils.clamp(1 - Math.abs(MathUtils.distance(player, ball) - .72) * .6 - player.speed * .025, .3, 1);
+  }
+  static sidewallStatus(player, ball, rules, command, end, assistance = 'balanced') {
+    const config = this.ASSISTANCE[assistance];
+    const wait = player.controller?.kind === 'ai' ? 0 : Math.min(command.life ?? config.swingBuffer, config.swingBuffer);
+    return SidewallBoast.opportunity(player, ball, rules, command, end, config.reach, Math.max(0, wait));
   }
   static shotTuning(player, ball, seed = 23, difficulty = 'medium') {
     // Derive a separate stream from the incoming stroke. Previewing a shot never
@@ -104,6 +112,8 @@ export default class ShotSelector {
     if (pressure > AIShotPressure.BLOCK_PRESSURE) command = { ...command, type: 'defense', charge: pressure > AIShotPressure.LOB_PRESSURE ? .55 : .1 };
     const quality = MathUtils.clamp(ShotSelector.contactQuality(player, ball) * (1 - pressure * AIShotPressure.QUALITY_LOSS), .2, 1);
     const attack = command.type === 'attack', defense = command.type === 'defense', charge = command.charge;
+    const sidewall = SidewallBoast.plan(player, ball, rules, command, end);
+    if (sidewall) return { ...sidewall, quality };
     const boastPower = BackwallBoast.power(player, ball, rules, command, end);
     if (boastPower !== null) {
       const wall = this.#wallReturns.plan(ball.position, end, boastPower, command.aim.x);
@@ -144,7 +154,10 @@ export default class ShotSelector {
     const cleanAim = ShotSelector.CLEAN_AIM;
     const aimBonus = cleanAim.bonus * MathUtils.clamp(
       (quality - cleanAim.minQuality) / (cleanAim.fullQuality - cleanAim.minQuality), 0, 1);
-    let lateralAim = MathUtils.clamp(aimX * 3.5 * (1 + aimBonus), -4.45, 4.45);
+    // A lob needs backward aim as well as sideways aim. A full diagonal has
+    // only 0.707 sideways input; let that gesture use the full lateral range.
+    const lateralInput = name === 'Lob' ? MathUtils.clamp(aimX / ShotSelector.LOB_AIM.fullAim, -1, 1) : aimX;
+    let lateralAim = MathUtils.clamp(lateralInput * 3.5 * (1 + aimBonus), -4.45, 4.45);
     lateralAim += (this.#random() - 0.5) * timingError * 3.6;
     lateralAim = MathUtils.lerp(lateralAim, MathUtils.clamp(lateralAim, -3.95, 3.95), config.aimAssist);
     if (name === 'Lob') {
@@ -154,6 +167,12 @@ export default class ShotSelector {
       // can send a lob long. Keep the existing placement at controlled charge.
       const fullDepth = power.fullRange - ball.y * end;
       targetDepth = MathUtils.lerp(targetDepth, fullDepth, extraPower);
+    } else if (defense && pressure <= AIShotPressure.BLOCK_PRESSURE) {
+      const touch = ShotSelector.DEFENSE_TOUCH;
+      // A light defensive tap can land short even from the back court. Keep
+      // existing drop shots short and recover the stroke's depth with charge.
+      targetDepth = MathUtils.lerp(Math.min(targetDepth, touch.shortDepth), targetDepth,
+        MathUtils.clamp(charge / touch.fullCharge, 0, 1));
     }
     targetDepth += command.aim.y * -end * 0.85;
     // A wide landing alone still sends deep shots into the corner glass. From

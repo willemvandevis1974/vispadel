@@ -240,18 +240,20 @@ export default class Renderer {
     const preview = player.controller.preview?.(end) ?? game.input.preview?.(end);
     const intent = game.input.preparing ? preview : pending?.planted ? pending : null;
     if (!intent) return;
-    const boast = BackwallBoast.power(player, game.ball, game.rules, intent, end) !== null;
+    const sidewall = ShotSelector.sidewallStatus(player, game.ball, game.rules, intent, end, game.settings.get('assistance'));
+    const boast = !sidewall && BackwallBoast.power(player, game.ball, game.rules, intent, end) !== null;
     const origin = this.#camera.project(player.x, player.y, .06);
-    const tip = this.#camera.project(player.x + intent.aim.x * 2, player.y + (boast ? end : -end) * 2, .06);
+    const tip = sidewall ? this.#camera.project(sidewall.wall.x, sidewall.wall.y, .06) :
+      this.#camera.project(player.x + intent.aim.x * 2, player.y + (boast ? end : -end) * 2, .06);
     const angle = Math.atan2(tip.y - origin.y, tip.x - origin.x);
-    const color = { attack: '#fdbd83', neutral: '#e4f38c', defense: '#a5dbe9' }[intent.type];
+    const color = { attack: '#fdbd83', neutral: '#e4f38c', defense: '#a5dbe9' }[sidewall ? sidewall.family : intent.type];
     ctx.save(); ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
     ctx.beginPath(); ctx.moveTo(origin.x, origin.y); ctx.lineTo(tip.x, tip.y); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(tip.x, tip.y);
     ctx.lineTo(tip.x - 10 * Math.cos(angle - .5), tip.y - 10 * Math.sin(angle - .5));
     ctx.lineTo(tip.x - 10 * Math.cos(angle + .5), tip.y - 10 * Math.sin(angle + .5)); ctx.closePath(); ctx.fill();
     ctx.font = '600 10px "Trebuchet MS", sans-serif'; ctx.textAlign = 'center';
-    ctx.fillText(boast ? 'GLASS RETURN' : intent.type.toUpperCase(), tip.x, tip.y - 12);
+    ctx.fillText(sidewall ? `SIDE GLASS · ${sidewall.trajectory.toUpperCase()}` : boast ? 'GLASS RETURN' : intent.type.toUpperCase(), tip.x, tip.y - 12);
     ctx.restore();
   }
   #serveAim(ctx, game) {

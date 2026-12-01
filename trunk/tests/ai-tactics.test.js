@@ -11,6 +11,32 @@ import Scoreboard from '../js/Scoreboard.js';
 import RallyRules from '../js/RallyRules.js';
 import ShotSelector from '../js/ShotSelector.js';
 
+test('AI soft touches stay ordinary returns while powered sidewall boasts remain available',()=>{
+  let soft=0,powered=0,boasts=0;
+  for(const end of [-1,1])for(const side of [-1,1])for(let seed=1;seed<=100;seed++){
+    const ai=new AIController(seed),ball=new Ball();
+    const player={id:1,team:0,lane:-end*side,x:side*3.98,y:end*8,speed:0,velocity:{x:0,y:0},controller:ai};
+    ball.place(side*4.7,player.y,.8);ball.launch({x:0,y:end*2,z:0});ball.advance(ball.position,ball.velocity,.6);
+    const rules={lastTeam:1,service:false,bounces:1,wallRebound:false};
+    const command=ai.sample({player,ball,rules,end,phase:'rally',chaser:1,intercept:ball.position},1/120);
+    assert.ok(command.shot);
+    const intent={...command.shot,aim:command.aim};
+    const shot=new ShotSelector().choose(player,ball,rules,intent,end);
+    if(intent.charge<.5){
+      soft++;assert.notEqual(shot.name,'Sidewall boast',JSON.stringify({seed,end,side,intent}));
+      assert.equal(ShotSelector.sidewallStatus(player,ball,rules,intent,end),null);
+      player.controller={kind:'human'};
+      if(command.aim.x*side>=.65){
+        assert.equal(new ShotSelector().choose(player,ball,rules,intent,end).name,'Sidewall boast','Human power remains the player\'s choice.');
+      }
+    }else{
+      powered++;
+      if(shot.name==='Sidewall boast')boasts++;
+    }
+  }
+  assert.ok(soft>100&&powered>100&&boasts>20,JSON.stringify({soft,powered,boasts}));
+});
+
 test('a nearby AI gives a preparing human room and keeps the shot free through release',()=>{
   for(const end of [-1,1])for(const lane of [-1,1]){
     const ai=new AIController(71),x=Court.laneCenter(lane,end);
