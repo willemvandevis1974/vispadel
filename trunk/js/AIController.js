@@ -6,13 +6,13 @@ import AIShotPressure from './AIShotPressure.js';
 
 export default class AIController extends PlayerController {
   static REACTION = Object.freeze({ easy: .25, medium: .15, hard: .08 });
+  static SLOW_BALL_SPEED = 5;
   #cooldown = 0;
   #random;
   #servePlacement = 0.8;
   #servePower = 0.4;
   #secondServePlacement = .25;
   #secondServePower = .5;
-  #missRecovery = 0;
   #racketSide = 0;
   #waitingForGlass = false;
   #partnerSpace = null;
@@ -32,7 +32,6 @@ export default class AIController extends PlayerController {
   }
   sample(context, dt) {
     this.#cooldown = Math.max(0, this.#cooldown - dt);
-    this.#missRecovery = Math.max(0, this.#missRecovery - dt);
     const { player, ball, rules, chaser, intercept, phase, server, end, serveAge } = context;
     const difficulty = context.difficulty ?? 'easy';
     if (ball.active && (this.#trackedShot !== ball.shotId || this.#difficulty !== difficulty)) {
@@ -74,7 +73,7 @@ export default class AIController extends PlayerController {
       const previous = this.#movementTarget ?? player;
       return { move: MathUtils.normalize((previous.x - player.x) * 2.5, (previous.y - player.y) * 2.5), aim: this.#aim, shot: null };
     }
-    if (ball.active && rules.lastTeam !== player.team && player.id === chaser && intercept && this.#missRecovery === 0) {
+    if (ball.active && rules.lastTeam !== player.team && player.id === chaser && intercept) {
       // Intercept with the racket beside the body, rather than putting the torso on the ball path.
       let side = this.#racketSide || Math.sign(Court.laneCenter(player.lane, end) - intercept.x) || -end * player.lane;
       if (Math.abs(MathUtils.clamp(intercept.x + side * .72, bounds.min, bounds.max) - intercept.x) < .5) side *= -1;
@@ -89,7 +88,13 @@ export default class AIController extends PlayerController {
         // and contact quality handle difficult returns without a random refusal.
         const pressure = this.contactPressure(player, ball, rules, difficulty);
         const desperate = MathUtils.clamp((pressure - AIShotPressure.BLOCK_PRESSURE) / (1 - AIShotPressure.BLOCK_PRESSURE), 0, 1);
-        if (this.#random() < .085 + .35 * desperate ** 2 && !rules.wallRebound) { this.#cooldown = 2; this.#missRecovery = 2; }
+        // Keep chasing after a miss. A gentle ball leaves time to reset the
+        // racket and try again; missing a faster contact costs more recovery.
+        if (this.#random() < .085 + .35 * desperate ** 2 && !rules.wallRebound) {
+          const velocity = ball.velocity;
+          const slow = Math.hypot(velocity.x, velocity.y, velocity.z) < AIController.SLOW_BALL_SPEED;
+          this.#cooldown = slow ? response.cooldown : 2;
+        }
         else {
           const glassDefense = rules.wallRebound && Math.abs(player.y) > 6 && ball.z < 1.85;
           const defensive = pressure > AIShotPressure.BLOCK_PRESSURE || glassDefense || ball.z < 0.65 || (ball.z < 1.9 && (Math.abs(player.y) > 7.5 || this.#random() < 0.18));
@@ -150,7 +155,7 @@ export default class AIController extends PlayerController {
     return { x: escapeX, y: player.y };
   }
   reset() {
-    this.#cooldown = 0; this.#missRecovery = 0; this.#racketSide = 0; this.#waitingForGlass = false;
+    this.#cooldown = 0; this.#racketSide = 0; this.#waitingForGlass = false;
     this.#partnerSpace = null;
     this.#trackedShot = null; this.#difficulty = null; this.#movementTarget = null;
     this.#pressure.reset();

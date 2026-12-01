@@ -70,6 +70,30 @@ test('AI keeps straight back-glass plans through reaction and returns the reboun
     game.dispose();
   }
 });
+test('AI recovers a slow ball behind its position after a missed swing instead of abandoning the chase',()=>{
+  for(const end of [-1,1])for(const side of [-1,1])for(const pace of [1,2,3])for(const seed of [18,22,26]){
+    const {game,advance,key}=harness();game.start();
+    try{
+      key('keydown','Space');advance(.05);key('keyup','Space');advance(.85);
+      assert.equal(game.phase,'rally');game.ball.stop();
+      if(end===1)for(let i=0;i<6;i++)game.score.award(i%2);
+      const player=game.players[0],partner=game.players[1],lane=-end*side;
+      game.setController(0,new AIController(seed));player.setLane(lane);partner.setLane(-lane);
+      player.place(side*2.72,end*3.6);partner.place(-side*2.35,end*3.6);
+      for(const opponent of game.players.filter(other=>other.team===1))opponent.place(opponent.x,-end*6.5);
+      game.rules.beginServe({id:2,team:1},2.5,0);game.rules.floor(-2,end*5);
+      game.rules.hit(player,{y:end*5});game.rules.hit({id:2,team:1},{y:-end*5});
+      game.ball.place(side*2,end*5.1,1.3);game.ball.launch({x:0,y:end*pace,z:4});
+      game.ball.advance(game.ball.position,game.ball.velocity,.5);
+      const returns=[];game.on('hit',shot=>{if(shot.playerId===0||shot.playerId===1)returns.push(shot);});
+      advance(.45);
+      assert.equal(returns.length,0,'The seeded first swing is missed; recovery must be tested afterward.');
+      advance(1.2);
+      assert.ok(returns.length>0,JSON.stringify({end,side,pace,seed,snapshot:game.snapshot()}));
+      assert.equal(returns[0].playerId,0,'The original chaser gets back into position and retries.');
+    }finally{game.dispose();}
+  }
+});
 test('pause freezes game time and restart clears a running match',()=>{
   const {game,advance}=harness();game.setController(0,new AIController(124));game.start('match');advance(8);
   const snapshot=game.snapshot();game.pause();advance(3);assert.equal(game.time,snapshot.time);assert.deepEqual(game.ball.snapshot(),snapshot.ball);
