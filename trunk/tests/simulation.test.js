@@ -30,18 +30,20 @@ function harness({width=1200,height=800,touch=false}={}){
     key(type,code){const event=new Event(type,{cancelable:true});Object.defineProperty(event,'code',{value:code});window.dispatchEvent(event);},
     advance(seconds,onFrame){for(let i=0;i<Math.ceil(seconds*20);i++){time+=50;callback(time);onFrame?.();}}};
 }
-test('four AI players complete legal rallies, rotate service, and keep both teams on their own ends',()=>{
+test('four AI players sustain legal rallies, return glass rebounds, and keep both teams on their own ends',()=>{
   const {game,advance}=harness();game.setController(0,new AIController(124));game.start();
   const calls=[],shotNames=new Set();game.on('point',event=>calls.push(event));game.on('hit',shot=>shotNames.add(shot.name));
   let glassReturns=0;game.on('hit',shot=>{if(shot.afterGlass)glassReturns++;});
-  for(let block=0;block<6&&game.stats.rallies<2;block++)advance(50);
+  for(let block=0;block<6&&(game.stats.hits<=12||glassReturns<1);block++)advance(50);
   assert.ok(game.stats.hits>12,JSON.stringify({snapshot:game.snapshot(),calls}));
   assert.ok(game.stats.bestRally>=4,JSON.stringify({stats:game.stats,calls}));
-  assert.ok(game.stats.rallies>=2,JSON.stringify({snapshot:game.snapshot(),calls}));
   assert.ok(calls.every(call=>call.reason!=='Serve must bounce before the return'&&call.reason!=='Wrong receiver'));
   assert.ok(calls.filter(call=>call.reason==='Ball touched a fish').length<=calls.length*.2,
     'AI footwork should make body faults an occasional ending rather than the usual one.');
-  for(const player of game.players){assert.ok(Math.abs(player.x)<5);assert.ok(Math.abs(player.y)<=10);}
+  for(const player of game.players){
+    assert.ok(Math.abs(player.x)<5);assert.ok(Math.abs(player.y)<=10);
+    assert.ok(player.y*game.score.end(player.team)>=.38);
+  }
   assert.ok(shotNames.size>=3);
   assert.ok(glassReturns>=1,'AI rallies should include returns after a real glass rebound.');
   console.log('AI integration:',JSON.stringify({stats:game.stats,glassReturns,calls:calls.map(call=>call.reason),shots:[...shotNames]}));
@@ -228,9 +230,19 @@ test('arcade runs through to a finished result, then can be restarted',t=>{
   // this full-game lifecycle check has a reproducible rally sequence.
   t.mock.method(Math,'random',MathUtils.seeded(23));
   const {game,advance}=harness();game.setController(0,new AIController(124));game.start();
-  for(let i=0;i<120&&game.phase!=='finished';i++)advance(10);
+  const servers=new Set(),ends=new Set();
+  // Play the serve and return, then end each rally with an explicit net-touch
+  // fault. Lifecycle checks must not depend on AI mistakes ending long rallies.
+  for(let point=0;point<11&&game.phase!=='finished';point++){
+    while(game.time<120&&(game.phase!=='rally'||game.rules.service))advance(.05);
+    assert.equal(game.phase,'rally',JSON.stringify(game.snapshot()));assert.equal(game.rules.service,false);
+    servers.add(game.score.server);ends.add(game.score.end(0));
+    game.rules.netTouch(game.players[2]);advance(.05);
+    assert.ok(['point','finished'].includes(game.phase));
+  }
   assert.equal(game.phase,'finished',JSON.stringify(game.snapshot()));
-  assert.ok(game.score.winner===0||game.score.winner===1);
+  assert.equal(game.score.winner,0);assert.deepEqual(game.score.points,[11,0]);
+  assert.ok(servers.size>=2,'Service rotates during a complete game.');assert.equal(ends.size,2,'Teams change ends during the game.');
   const points=game.score.points;advance(2);assert.deepEqual(game.score.points,points);
   game.start('match');assert.equal(game.phase,'serve');assert.equal(game.score.mode,'match');assert.deepEqual(game.score.points,[0,0]);game.dispose();
 });
