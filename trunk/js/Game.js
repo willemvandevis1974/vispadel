@@ -42,6 +42,7 @@ export default class Game {
   #view = new CourtView();
   constructor(canvas, settings) {
     this.#settings = settings; this.#court = new Court(); this.#ball = new Ball();
+    this.#ball.speed = settings.get('ballSpeed');
     this.#score = new Scoreboard(settings.get('mode')); this.#rules = new RallyRules(this.#court, this.#score);
     this.#particles = new ParticleSystem(); this.#camera = new Camera(this.#view);
     this.#renderer = new Renderer(canvas, this.#camera, this.#particles);
@@ -61,6 +62,7 @@ export default class Game {
     });
     this.#applyPlayingSides();
     settings.onChange(key => {
+      if (key === 'ballSpeed') { this.#ball.speed = settings.get('ballSpeed'); this.#planAge = 0; }
       if (key === 'keepNear') { this.#syncView(); this.#emit('tick'); }
       if (key === 'playerSide' && this.#phase === 'ready') {
         this.#applyPlayingSides(); this.#positionPlayers(); this.#emit('tick');

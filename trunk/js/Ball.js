@@ -6,6 +6,11 @@ export default class Ball {
   #age = 0;
   #bounceAge = Infinity;
   #shotId = 0;
+  #speed = 1;
+  get speed() { return this.#speed; }
+  set speed(value) { if (Number.isFinite(value) && value > 0) this.#speed = value; }
+  // Velocity stays in trajectory units; this is the speed relative to players.
+  get actualVelocity() { return Object.fromEntries(Object.entries(this.#velocity).map(([axis, value]) => [axis, value * this.#speed])); }
   get x() { return this.#position.x; } get y() { return this.#position.y; } get z() { return this.#position.z; }
   get position() { return { ...this.#position }; }
   get velocity() { return { ...this.#velocity }; }
@@ -21,9 +26,9 @@ export default class Ball {
     this.#active = true; this.#age = 0; this.#bounceAge = Infinity;
   }
   stop() { this.#active = false; }
-  advance(position, velocity, dt) {
+  advance(position, velocity, dt, flightDt = dt) {
     this.#position = position; this.#velocity = velocity; this.#age += dt; this.#bounceAge += dt;
-    const decay = Math.exp(-dt * 0.8); this.#spin.top *= decay; this.#spin.side *= decay;
+    const decay = Math.exp(-flightDt * 0.8); this.#spin.top *= decay; this.#spin.side *= decay;
   }
   collide(position, velocity, floor = false) {
     this.#position = position; this.#velocity = velocity;

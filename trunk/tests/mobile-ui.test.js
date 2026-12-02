@@ -57,6 +57,33 @@ function harness({ width = 390, height = 844, touch = true } = {}) {
   };
 }
 
+test('ball-speed slider applies to the running game while touch movement keeps its normal speed', () => {
+  const results = [];
+  for (const speed of [1, 1.5, 2]) {
+    const { game, settings, get, advance, pointer } = harness();
+    assert.equal(get('ball-speed').value, 100); assert.equal(get('ball-speed-value').textContent, '1.00×');
+    get('play-button').click(); pointer('touch-hit', 'pointerdown', 1); advance(.1); pointer('touch-hit', 'pointerup', 1); advance(.9);
+    assert.equal(game.phase, 'rally');
+    for (const player of game.players.slice(1)) game.setController(player.id, new RemoteController());
+    get('phone-menu').click();
+    get('ball-speed').value = String(speed * 100); get('ball-speed').dispatchEvent(new Event('input'));
+    assert.equal(settings.get('ballSpeed'), speed); assert.equal(game.ball.speed, speed);
+    assert.equal(get('ball-speed-value').textContent, `${speed.toFixed(2)}×`);
+    get('resume-button').click();
+    game.ball.place(0, -4, 2); game.ball.launch({ x: 0, y: 2, z: 0 });
+    const player = game.players[0], start = player.x;
+    pointer('touch-stick', 'pointerdown', 2, 82, 50);
+    advance(.1);
+    results.push({ ball: game.ball.y, player: player.x - start, time: game.time });
+    // Apply a new speed to the ball already in flight, then restore the original.
+    settings.set('ballSpeed', 1); assert.equal(game.ball.speed, 1); assert.equal(get('ball-speed-value').textContent, '1.00×');
+    game.dispose();
+  }
+  assert.ok(results[0].ball < results[1].ball && results[1].ball < results[2].ball);
+  assert.ok(results[0].player > 0);
+  for (const result of results) { assert.equal(result.player, results[0].player); assert.equal(result.time, results[0].time); }
+});
+
 test('phone UI serves and aims through real touch bindings, shows charge and cancels on pause', () => {
   const { game, get, advance, pointer } = harness();
   assert.ok(get('game-shell').classList.contains('phone-portrait'));

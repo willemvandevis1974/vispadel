@@ -50,6 +50,12 @@ export default class PhysicsWorld {
     return rebound;
   }
   step(ball, rules, dt) {
+    // Speed changes only the ball's clock. Keep small collision steps even at 2x.
+    const speed = ball.speed ?? 1;
+    const steps = Math.max(1, Math.ceil(dt * speed * 120 - 1e-9));
+    for (let i = 0; i < steps; i++) this.#step(ball, rules, dt * speed / steps, dt / steps);
+  }
+  #step(ball, rules, dt, elapsed) {
     if (!ball.active || rules.result) return;
     const old = ball.position;
     const next = PhysicsWorld.trajectory(old, ball.velocity, dt, ball.spin);
@@ -91,7 +97,7 @@ export default class PhysicsWorld {
       const deflected = wall.material === 'fence' && this.#fence.apply(v, axis);
       this.#onEvent(wall.material, { ...p, axis, deflected });
     }
-    ball.advance(p, v, dt);
+    ball.advance(p, v, elapsed, dt);
     if (rules.result) ball.stop();
   }
   predict(ball, end, maxTime = 3.4, initialBounces = 0) {
@@ -100,7 +106,8 @@ export default class PhysicsWorld {
     let backGlassContacts = 0, backGlassTime = 0, fenceContacts = 0;
     let lift = ball.spin.lift ?? 0;
     const samples = [];
-    for (let time = 0.04; time <= maxTime; time += 0.04) {
+    const speed = ball.speed ?? 1;
+    for (let time = 0.04; time <= maxTime * speed; time += 0.04) {
       const previous = p;
       ({ position: p, velocity: v } = PhysicsWorld.trajectory(p, v, 0.04, ball.spin));
       if (p.z < Court.BALL_RADIUS) {
@@ -124,7 +131,8 @@ export default class PhysicsWorld {
       }
       if (previous.y * p.y < 0 && p.z < this.#court.netHeight(p.x)) { v.y *= -0.12; p.y = Math.sign(previous.y) * 0.06; }
       // Prediction uses the ordinary mesh rebound; kicks are sampled only on actual contact.
-      if (p.y * end > 0.3) samples.push({ ...p, time, bounces, backGlassContacts, backGlassTime, fenceContacts });
+      if (p.y * end > 0.3) samples.push({ ...p, time: time / speed, bounces, backGlassContacts,
+        backGlassTime: backGlassTime / speed, fenceContacts });
     }
     return samples;
   }

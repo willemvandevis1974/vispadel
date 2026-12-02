@@ -56,7 +56,7 @@ export default class SidewallBoast {
     let position = ball.position, velocity = ball.velocity;
     const step = 1 / 120;
     for (let time = step; time <= maxWait + 1e-9; time += step) {
-      ({ position, velocity } = PhysicsWorld.trajectory(position, velocity, step, ball.spin));
+      ({ position, velocity } = PhysicsWorld.trajectory(position, velocity, step * (ball.speed ?? 1), ball.spin));
       if (position.z <= Court.BALL_RADIUS || Math.abs(position.x) >= Court.HALF_WIDTH - Court.BALL_RADIUS ||
         Math.abs(position.y) >= Court.HALF_LENGTH - Court.BALL_RADIUS) break;
       const shot = contact({ ...position, position, active: true });

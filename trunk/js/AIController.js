@@ -3,12 +3,15 @@ import MathUtils from './MathUtils.js';
 import Court from './Court.js';
 import PhysicsWorld from './PhysicsWorld.js';
 import AIShotPressure from './AIShotPressure.js';
+import BackwallBoast from './BackwallBoast.js';
 
 export default class AIController extends PlayerController {
   static REACTION = Object.freeze({ easy: .25, medium: .15, hard: .08 });
-  static SLOW_BALL_SPEED = 5;
+  static MISSED_SWING_SPEED = 14;
+  static BACKWALL_BOAST_CHANCE = .15;
   #cooldown = 0;
   #random;
+  #boastSeed;
   #servePlacement = 0.8;
   #servePower = 0.4;
   #secondServePlacement = .25;
@@ -23,7 +26,11 @@ export default class AIController extends PlayerController {
   #movementTarget = null;
   #pressure = new AIShotPressure();
   #aim = { x: .7, y: 0 };
-  constructor(seed = 10) { super(); this.#random = MathUtils.seeded(seed); this.#reactionRandom = MathUtils.seeded(Math.imul(seed + 911, 2654435761)); }
+  constructor(seed = 10) {
+    super(); this.#random = MathUtils.seeded(seed);
+    this.#reactionRandom = MathUtils.seeded(Math.imul(seed + 911, 2654435761));
+    this.#boastSeed = Math.imul(seed + 1777, 2654435761);
+  }
   get kind() { return 'ai'; }
   get waitingForGlass() { return this.#waitingForGlass; }
   get yieldingToPartner() { return this.#partnerSpace !== null; }
@@ -84,16 +91,26 @@ export default class AIController extends PlayerController {
       const canReceive = !rules.service || (rules.landed && player.id === rules.receiver);
       const response = this.#response;
       if (!this.#waitingForGlass && canReceive && ball.y * end > 0 && distance < response.reach && ball.z < response.maxHeight && ball.z > response.minHeight && ball.age > response.minAge && !this.#cooldown) {
-        // Routine contacts and legal glass rebounds stay playable. Running
-        // forward alone must not trigger a random refusal of a soft bounce.
+        // Running and stretching can require a block even on an ordinary ball.
+        // Only a genuinely fast emergency contact can cause a missed swing.
         const pressure = this.contactPressure(player, ball, rules, difficulty);
+        // A separate roll stays fixed for the incoming stroke without changing
+        // ordinary shot randomness. Only a genuine running, weak-rebound save
+        // qualifies; planned glass waits and emergency lobs retain priority.
+        const boastRoll = MathUtils.seeded(this.#boastSeed ^ Math.imul(ball.shotId + 1, 73856093))();
+        if (phase === 'rally' && pressure <= AIShotPressure.LOB_PRESSURE && boastRoll < AIController.BACKWALL_BOAST_CHANCE) {
+          const boast = { type: 'defense', charge: .1, aim: { x: 0, y: end }, approach: BackwallBoast.capture(player, ball, end) };
+          if (BackwallBoast.power(player, ball, rules, boast, end) !== null) {
+            this.#cooldown = response.cooldown;
+            this.#movementTarget = { x: player.x, y: player.y };
+            return { move: { x: 0, y: 0 }, aim: boast.aim, shot: boast, planted: true };
+          }
+        }
         const desperate = MathUtils.clamp((pressure - AIShotPressure.BLOCK_PRESSURE) / (1 - AIShotPressure.BLOCK_PRESSURE), 0, 1);
-        // Keep chasing after a miss. A gentle ball leaves time to reset the
-        // racket and try again; missing a faster contact costs more recovery.
-        if (this.#random() < .085 + .35 * desperate ** 2 && pressure > AIShotPressure.BLOCK_PRESSURE && !rules.wallRebound) {
-          const velocity = ball.velocity;
-          const slow = Math.hypot(velocity.x, velocity.y, velocity.z) < AIController.SLOW_BALL_SPEED;
-          this.#cooldown = slow ? response.cooldown : 2;
+        const velocity = ball.actualVelocity ?? ball.velocity;
+        const fast = Math.hypot(velocity.x, velocity.y, velocity.z) > AIController.MISSED_SWING_SPEED;
+        if (this.#random() < .085 + .35 * desperate ** 2 && fast && pressure > AIShotPressure.LOB_PRESSURE && !rules.wallRebound) {
+          this.#cooldown = 2;
         }
         else {
           const glassDefense = rules.wallRebound && Math.abs(player.y) > 6 && ball.z < 1.85;
@@ -140,12 +157,13 @@ export default class AIController extends PlayerController {
     if (!ball.active || !velocity || !ball.position) return target;
     const ownVelocity = player.velocity;
     const dx = ball.x - player.x, dy = ball.y - player.y;
-    const vx = velocity.x - ownVelocity.x, vy = velocity.y - ownVelocity.y;
+    const speed = ball.speed ?? 1;
+    const vx = velocity.x * speed - ownVelocity.x, vy = velocity.y * speed - ownVelocity.y;
     const speedSquared = vx * vx + vy * vy;
     if (speedSquared < .1) return target;
     if (dx * vx + dy * vy >= 0) return target;
     const time = MathUtils.clamp(-(dx * vx + dy * vy) / speedSquared, 0, .5);
-    const future = PhysicsWorld.trajectory(ball.position, velocity, time, ball.spin).position;
+    const future = PhysicsWorld.trajectory(ball.position, velocity, time * speed, ball.spin).position;
     const futurePlayer = { x: player.x + ownVelocity.x * time, y: player.y + ownVelocity.y * time };
     if (future.z < .2 || future.z > 1.65 || MathUtils.distance(future, futurePlayer) > .6) return target;
     const side = Math.sign(player.x - future.x) || -end * player.lane;

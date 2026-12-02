@@ -104,6 +104,31 @@ test('routine contacts are attempted even while advancing and when the seeded er
   }
 });
 
+test('advancing stretched forehands and backhands attempt ordinary blocks instead of random missed swings', () => {
+  let blocks = 0, emergencyPressure = 0;
+  for (const end of [-1, 1]) for (const side of [-1, 1]) for (const pace of [9, 10, 12]) {
+    for (const age of [.35, .6]) for (const difficulty of ['easy', 'medium', 'hard']) for (let seed = 1; seed <= 60; seed++) {
+      const ai = new AIController(seed * 7919), ball = new Ball();
+      const player = { id: 2, team: 1, lane: -end, x: 2.35, y: end * 5,
+        speed: 4.4, velocity: { x: 0, y: -end * 4.4 } };
+      ball.place(player.x + side * 1.12, player.y, 1.3);
+      ball.launch({ x: 0, y: end * pace, z: 0 });
+      ball.advance(ball.position, ball.velocity, age);
+      const rules = { lastTeam: 0, service: false };
+      const command = ai.sample({ player, ball, end, phase: 'rally', difficulty, chaser: 2,
+        rules, intercept: ball.position }, 1 / 120);
+      const pressure = ai.contactPressure(player, ball, rules, difficulty);
+      if (pressure > AIShotPressure.LOB_PRESSURE) emergencyPressure++;
+      assert.ok(command.shot, JSON.stringify({ end, side, pace, difficulty, seed, age, pressure }));
+      if (pressure > AIShotPressure.BLOCK_PRESSURE) {
+        blocks++;
+        assert.equal(command.shot.type, 'defense');
+      }
+    }
+  }
+  assert.ok(blocks > 100 && emergencyPressure > 100, 'Exercise running reaches that look desperate despite ordinary pace.');
+});
+
 test('pressure is reassessed at actual contact, stays deterministic, and surface contacts do not restart preparation', () => {
   const fixture = contact({ speed: 0 }), { player, ball, pressure } = fixture;
   const before = fixture.value();

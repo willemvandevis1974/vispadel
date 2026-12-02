@@ -100,6 +100,8 @@
       <p id="assistance-description" class="setting-description"></p>
       <label class="setting-label" for="ai-difficulty">AI DIFFICULTY</label><select id="ai-difficulty"><option value="easy" selected>Easy</option><option value="medium">Medium</option><option value="hard">Hard</option></select>
       <p id="ai-difficulty-description" class="setting-description">More short lobs and loose returns, with wider placement errors. Applies immediately to all AI fish.</p>
+      <div class="volume-setting"><label for="ball-speed">BALL SPEED <output id="ball-speed-value" for="ball-speed">1.00×</output></label><input id="ball-speed" type="range" min="75" max="200" step="5" value="100" aria-describedby="ball-speed-description"></div>
+      <p id="ball-speed-description" class="setting-description">0.75×–2.00×. 1.00× is the original pace. Faster balls leave less time to recover; player speed stays the same. Applies immediately to all shots and serves, and is saved.</p>
       <label class="setting-label" for="body-hits">BODY-HIT FAULTS</label><select id="body-hits"><option value="on">On · body hits lose the point</option><option value="off" selected>Off · ball passes through fish</option></select>
       <p class="setting-description">Off by default: the ball passes through every fish. Turn on to make body hits lose the point. Applies immediately and is saved.</p>
       <label class="setting-label" for="court-view">COURT VIEW</label><select id="court-view"><option value="ends">Follow changes of ends</option><option value="near">Keep my team near</option></select>
@@ -110,7 +112,7 @@
       <label class="setting-label" for="menu-side">YOUR SIDE · NEXT GAME</label><select id="menu-side"><option value="right">Right · facing the net</option><option value="left">Left · facing the net</option></select>
       <button id="resume-button" class="primary-button">Back to the court <span class="play-symbol">▶</span></button>
       <div class="menu-secondary"><button id="restart-button" class="text-button">Start new game</button><button id="menu-guide" class="text-button">Rules & strokes <span>?</span></button></div>
-      <p class="menu-footnote">Assistance, AI difficulty, body-hit faults, sound, and court view apply immediately. Your playing side applies next game.</p>
+      <p class="menu-footnote">Assistance, AI difficulty, ball speed, body-hit faults, sound, and court view apply immediately. Your playing side applies next game.</p>
     </dialog>
 
     <dialog id="guide-dialog" class="guide-dialog" aria-labelledby="guide-title">

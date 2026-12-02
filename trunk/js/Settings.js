@@ -1,5 +1,5 @@
 export default class Settings {
-  #values = { mode: 'arcade', assistance: 'balanced', aiDifficulty: 'easy', playerSide: 'right', bodyHits: false, keepNear: false, sound: true, volume: 0.65 };
+  #values = { mode: 'arcade', assistance: 'balanced', aiDifficulty: 'easy', ballSpeed: 1, playerSide: 'right', bodyHits: false, keepNear: false, sound: true, volume: 0.65 };
   #listeners = new Set();
   #storage;
   constructor(storage = globalThis.localStorage) {
@@ -21,6 +21,7 @@ export default class Settings {
     return ({ mode: ['arcade', 'match'], assistance: ['precise', 'balanced'], aiDifficulty: ['easy', 'medium', 'hard'],
       playerSide: ['left', 'right'] }[key]?.includes(value)) ||
       (['sound', 'bodyHits', 'keepNear'].includes(key) && typeof value === 'boolean') ||
-      (key === 'volume' && Number.isFinite(value) && value >= 0 && value <= 1);
+      (key === 'volume' && Number.isFinite(value) && value >= 0 && value <= 1) ||
+      (key === 'ballSpeed' && Number.isFinite(value) && value >= .75 && value <= 2);
   }
 }

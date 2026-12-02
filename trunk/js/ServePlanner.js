@@ -2,16 +2,18 @@ import MathUtils from './MathUtils.js';
 import PhysicsWorld from './PhysicsWorld.js';
 import Court from './Court.js';
 
-/** Serve placement, loft and power; excessive charge adds pace without correcting the landing. */
+/** Serve direction and loft, with continuously increasing distance and pace. */
 export default class ServePlanner {
   static FLIGHT_TIME = 1.45;
   static FAST_FLIGHT_TIME = 1.20;
   static FLAT_FLIGHT_FACTOR = .88;
   static HIGH_FLIGHT_FACTOR = 1.28;
   static SHORT_DEPTH = 1.5;
-  static DEEP_DEPTH = 6.15;
-  static MAX_OVERHIT_SPEED = 0.45;
-  static MAX_OVERHIT_LIFT = 1.15;
+  static DEEP_DEPTH = 6.8;
+  // The T ray must cross the centre even at tap power. The widest ray retains
+  // playable fence faults; aim a little inward for a deep, legal glass serve.
+  static T_WIDTH = 0.8;
+  static WIDE_WIDTH = 5.5;
   static SAFE_CHARGE = Object.freeze({ precise: 0.62, balanced: 0.72 });
   #placement = 0.5;
   #end = -1;
@@ -31,16 +33,23 @@ export default class ServePlanner {
   get charge() { return this.#charge; }
   get loft() { return this.#loft; }
   get trajectoryLabel() { return this.#loft > .1 ? 'High' : this.#loft < -.1 ? 'Flat' : 'Standard'; }
-  get #controlledPower() { return Math.min(this.#charge / this.#safeCharge, 1); }
+  get #power() { return this.#charge / this.#safeCharge; }
   get overpower() { return Math.max(0, (this.#charge - this.#safeCharge) / (1 - this.#safeCharge)); }
   get targetSign() { return -this.#boxSign; }
   get label() { return this.#placement > 0.68 ? 'Wide' : this.#placement < 0.32 ? 'Middle (T)' : 'Between glass and T'; }
   get stance() { return { x: this.#boxSign * (1.6 + this.#placement * 2.0), y: this.#end * 8.4 }; }
   get target() {
-    const power = this.#controlledPower;
-    const depth = MathUtils.lerp(ServePlanner.SHORT_DEPTH, ServePlanner.DEEP_DEPTH, power);
-    // Keep the chosen width at every power: a short wide serve can reach the fence.
-    return { x: this.targetSign * (0.45 + this.#placement * 3.9), y: -this.#end * depth, z: 0.034 };
+    return this.#targetFrom({ x: this.stance.x - this.#boxSign * .3, y: this.#end * 8.05 });
+  }
+  #targetFrom(start) {
+    const depth = MathUtils.lerp(ServePlanner.SHORT_DEPTH, ServePlanner.DEEP_DEPTH, this.#power);
+    const y = -this.#end * depth;
+    // Aim defines a ray from contact. Power extends the landing along that ray,
+    // including above the safe-charge mark, without a second acceleration curve.
+    const aimX = this.targetSign * MathUtils.lerp(ServePlanner.T_WIDTH, ServePlanner.WIDE_WIDTH, this.#placement);
+    const contactX = this.stance.x - this.#boxSign * .3, contactY = this.#end * 8.05;
+    const slope = (aimX - contactX) / (-this.#end * ServePlanner.DEEP_DEPTH - contactY);
+    return { x: start.x + (y - start.y) * slope, y, z: Court.BALL_RADIUS + .001 };
   }
   update(horizontal, dt) {
     this.#placement = MathUtils.clamp(this.#placement + horizontal * this.targetSign * dt * 0.85, 0, 1);
@@ -54,14 +63,10 @@ export default class ServePlanner {
     this.#loft = MathUtils.clamp((Number(vertical) || 0) * this.#end, -1, 1);
   }
   velocity(start) {
-    const controlled = this.#controlledPower;
     const factor = this.#loft >= 0 ? MathUtils.lerp(1, ServePlanner.HIGH_FLIGHT_FACTOR, this.#loft) :
       MathUtils.lerp(1, ServePlanner.FLAT_FLIGHT_FACTOR, -this.#loft);
-    const flight = MathUtils.lerp(ServePlanner.FLIGHT_TIME, ServePlanner.FAST_FLIGHT_TIME, controlled) * factor;
-    const velocity = PhysicsWorld.solve(start, this.target, flight);
-    const extraPace = 1 + this.overpower * ServePlanner.MAX_OVERHIT_SPEED;
-    return { x: velocity.x * extraPace, y: velocity.y * extraPace,
-      z: velocity.z + this.overpower * ServePlanner.MAX_OVERHIT_LIFT };
+    const flight = MathUtils.lerp(ServePlanner.FLIGHT_TIME, ServePlanner.FAST_FLIGHT_TIME, this.#power) * factor;
+    return PhysicsWorld.solve(start, this.#targetFrom(start), flight);
   }
   preview(start) {
     const contactStart = { ...start, z: 0.657 }, velocity = this.velocity(contactStart);
@@ -87,7 +92,7 @@ export default class ServePlanner {
         warning = contact.z > surface.height ? 'Out' : surface.material === 'glass' ? 'Glass first' : 'Fence first';
       }
     }
-    return { placement: this.#placement, label: this.label, target: this.target, stance: this.stance,
+    return { placement: this.#placement, label: this.label, target: this.#targetFrom(contactStart), stance: this.stance,
       charge: this.#charge, overpower: this.overpower, safeCharge: this.#safeCharge,
       loft: this.loft, trajectoryLabel: this.trajectoryLabel,
       start: contactStart, velocity, flightTime, landing, contact, warning };

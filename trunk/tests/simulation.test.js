@@ -30,6 +30,20 @@ function harness({width=1200,height=800,touch=false}={}){
     key(type,code){const event=new Event(type,{cancelable:true});Object.defineProperty(event,'code',{value:code});window.dispatchEvent(event);},
     advance(seconds,onFrame){for(let i=0;i<Math.ceil(seconds*20);i++){time+=50;callback(time);onFrame?.();}}};
 }
+test('active opponents can serve and rally at experimental ball speeds',t=>{
+  t.mock.method(Math,'random',MathUtils.seeded(23));
+  for(const speed of [.75,1.5,2]){
+    const {game,settings,advance}=harness();settings.set('ballSpeed',speed);
+    game.setController(0,new AIController(124));game.start();
+    const calls=[];game.on('point',event=>calls.push(event));
+    advance(45);
+    assert.ok(game.stats.hits>3,JSON.stringify({speed,stats:game.stats}));
+    assert.ok(calls.every(call=>call.reason!=='Serve must bounce before the return'&&call.reason!=='Wrong receiver'));
+    assert.equal(game.ball.speed,speed);
+    game.dispose();
+  }
+});
+
 test('four AI players sustain legal rallies, return glass rebounds, and keep both teams on their own ends',()=>{
   const {game,advance}=harness();game.setController(0,new AIController(124));game.start();
   const calls=[],shotNames=new Set();game.on('point',event=>calls.push(event));game.on('hit',shot=>shotNames.add(shot.name));
@@ -122,6 +136,34 @@ test('advancing AI returns routine soft bounces passing beside it at both ends a
       assert.ok(returns.length>0,JSON.stringify({end,side,pace,height,seed,snapshot:game.snapshot()}));
       assert.equal(returns[0].playerId,0,'The nearby advancing fish takes the playable ball.');
     }finally{game.dispose();}
+  }
+});
+test('advancing AI returns ordinary paced forehands and backhands without a random cooldown',()=>{
+  for(const end of [-1,1])for(const side of [-1,1])for(const offset of [-.9,.9]){
+    for(const pace of [8,9,10])for(const seed of [18,22,26]){
+      const {game,advance,key}=harness();game.start();
+      try{
+        key('keydown','Space');advance(.05);key('keyup','Space');advance(.85);
+        assert.equal(game.phase,'rally');game.ball.stop();
+        if(end===1)for(let i=0;i<6;i++)game.score.award(i%2);
+        const player=game.players[0];game.setController(0,new AIController(seed));player.setLane(-end*side);
+        player.place(side*2.35,end*5.2);
+        for(const other of game.players.slice(1)){
+          game.setController(other.id,new RemoteController());other.place(-side*3,game.score.end(other.team)*7);
+        }
+        game.rules.beginServe({id:2,team:1},-side*2.5,0);game.rules.floor(side*2,end*5);
+        game.rules.hit(player,{y:end*5});
+        game.ball.place(side*2,-end*3,2);game.ball.launch({x:0,y:-end,z:0});advance(.25);
+        assert.ok(player.velocity.y*end<-3,'Start with the AI running toward the net.');
+        game.rules.hit({id:2,team:1},{y:-end*3});
+        game.ball.place(side*2.35+offset,end*3.8,.4);game.ball.launch({x:0,y:end*pace,z:-1});
+        game.ball.advance(game.ball.position,game.ball.velocity,.3);
+        let returned=false,crossed=false;
+        game.on('hit',shot=>{if(shot.playerId===0)returned=true;});
+        advance(1.5,()=>{crossed ||= returned&&game.ball.y*end<0;});
+        assert.ok(returned&&crossed,JSON.stringify({end,side,offset,pace,seed,returned,crossed,snapshot:game.snapshot()}));
+      }finally{game.dispose();}
+    }
   }
 });
 test('pause freezes game time and restart clears a running match',()=>{
@@ -257,9 +299,9 @@ test('choosing left swaps the pair’s lanes and fixes the receiver order for th
 test('AI partners keep their lane and servers recover after alternating service boxes',()=>{
   const {game,settings,advance}=harness();settings.set('playerSide','left');
   game.setController(0,new AIController(124));game.start();
-  let lastServe=0;const recovered=new Set();
-  game.on('hit',shot=>{if(shot.name==='Underhand serve')lastServe=game.time;});
-  for(let round=0;round<4&&recovered.size<2;round++)advance(50,()=>{
+  let lastServe=0;const recovered=new Set(),boxes=new Set();
+  game.on('hit',shot=>{if(shot.name==='Underhand serve'){lastServe=game.time;boxes.add(game.score.serveRight);}});
+  for(let step=0;step<1200&&(recovered.size<2||boxes.size<2);step++)advance(.05,()=>{
     if(game.phase!=='rally')return;
     for(const player of game.players){
       if(player.id===game.score.server&&game.time-lastServe<2.4)continue;
@@ -267,8 +309,11 @@ test('AI partners keep their lane and servers recover after alternating service 
       assert.ok(player.x*sign>=-.03,JSON.stringify({player:player.snapshot(),snapshot:game.snapshot()}));
       if(player.id===game.score.server)recovered.add(player.id);
     }
+    // Let the server recover, then rotate service with an explicit fault.
+    // Successful AI returns can otherwise keep the first rally alive throughout this check.
+    if(game.time-lastServe>4&&!game.rules.result)game.rules.netTouch(game.players[2]);
   });
-  assert.ok(recovered.size>=2);game.dispose();
+  assert.ok(recovered.size>=2&&boxes.size===2,JSON.stringify({recovered:[...recovered],boxes:[...boxes],snapshot:game.snapshot()}));game.dispose();
 });
 test('a running backward tap stops immediately and returns a weak ball through own glass at both ends and views',()=>{
   for(const end of [-1,1])for(const keepNear of [false,true])for(const assistance of ['precise','balanced']){
@@ -665,6 +710,34 @@ test('keyboard serve charge survives release and launches a faster controlled se
   }
   assert.ok(speeds[1]>speeds[0]*1.1,JSON.stringify(speeds));
 });
+test('holding keyboard serve power keeps the aim fixed and distance increments even through release',()=>{
+  for(const horizontal of ['ArrowLeft',null,'ArrowRight'])for(const vertical of ['ArrowUp',null,'ArrowDown']){
+    const {game,advance,key}=harness();game.start();
+    try{
+      if(horizontal){key('keydown',horizontal);advance(.7);key('keyup',horizontal);}
+      advance(.2); // Let the server reach the selected stance before charging.
+      if(vertical)key('keydown',vertical);
+      key('keydown','Space');
+      let heading,previous,firstIncrement;
+      for(let step=0;step<18;step++){
+        advance(.05);
+        const preview=game.servePreview,velocity=preview.velocity;
+        heading ??= velocity.x/velocity.y;
+        assert.ok(Math.abs(velocity.x/velocity.y-heading)<1e-10);
+        if(previous){
+          const increment=Math.hypot(preview.landing.x-preview.start.x-previous.x,preview.landing.y-preview.start.y-previous.y);
+          firstIncrement ??= increment;
+          assert.ok(Math.abs(increment/firstIncrement-1)<.001);
+        }
+        previous={x:preview.landing.x-preview.start.x,y:preview.landing.y-preview.start.y};
+      }
+      let launched;
+      game.on('hit',shot=>{if(shot.name==='Underhand serve')launched=game.ball.velocity;});
+      key('keyup','Space');advance(.7);
+      assert.ok(launched);assert.ok(Math.abs(launched.x/launched.y-heading)<1e-10);
+    }finally{game.dispose();}
+  }
+});
 test('keyboard forward and backward select flat or high serves and lock release-time loft through the toss',()=>{
   const launches=[];
   for(const [direction,expected] of [['ArrowUp','Flat'],[null,'Standard'],['ArrowDown','High']]){
@@ -704,7 +777,7 @@ test('a keyboard fence serve gives a second chance and an outside-box serve then
   const points=[];game.on('point',event=>points.push(event));
   key('keydown','ArrowLeft');advance(.7);key('keyup','ArrowLeft');
   key('keydown','Space');advance(.05);key('keyup','Space');
-  advance(2.5);
+  for(let i=0;i<80&&game.phase!=='point';i++)advance(.05);
   assert.equal(game.message?.title,'First serve fault',JSON.stringify(game.snapshot()));
   assert.equal(game.message?.detail,'Serve touched the fence');
   assert.deepEqual(game.score.points,[0,0]);

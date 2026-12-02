@@ -97,7 +97,7 @@ export default class ShotSelector {
     const remaining = Math.min(pending.life, settings.waitTime - (pending.age ?? 0));
     // Stay within the existing swing buffer and never predict through a bounce.
     for (let time = 1 / 120; time <= remaining; time += 1 / 60) {
-      const future = PhysicsWorld.trajectory(ball.position, ball.velocity, time, ball.spin).position;
+      const future = PhysicsWorld.trajectory(ball.position, ball.velocity, time * (ball.speed ?? 1), ball.spin).position;
       if (future.z <= Court.BALL_RADIUS) break;
       const candidate = { ...future, position: future, shotId: ball.shotId };
       if (ShotSelector.finishStatus(player, candidate, rules, pending, end, this.#seed, difficulty).ready) return true;

@@ -9,7 +9,8 @@ export default class InterceptionPlanner {
   choose(players, path, ball, end) {
     let best = null;
     const incoming = ball.velocity.y * end > 0;
-    const fast = Math.hypot(ball.velocity.x, ball.velocity.y) >= InterceptionPlanner.GLASS_SPEED;
+    const velocity = ball.actualVelocity ?? ball.velocity;
+    const fast = Math.hypot(velocity.x, velocity.y) >= InterceptionPlanner.GLASS_SPEED;
     for (const player of players) {
       const ai = player.controller.kind === 'ai', laneSign = -end * player.lane;
       const coverage = ai ? path.filter(point => point.x * laneSign >= -.65) : path;

@@ -77,6 +77,7 @@ export default class UI {
     for (const id of ['welcome-side', 'menu-side']) this.#get(id).addEventListener('change', event => this.#settings.set('playerSide', event.target.value));
     for (const id of ['welcome-assistance','menu-assistance']) this.#get(id).addEventListener('change', event => this.#settings.set('assistance', event.target.value));
     this.#get('ai-difficulty').addEventListener('change', event => this.#settings.set('aiDifficulty', event.target.value));
+    this.#get('ball-speed').addEventListener('input', event => this.#settings.set('ballSpeed', Number(event.target.value) / 100));
     this.#get('body-hits').addEventListener('change', event => this.#settings.set('bodyHits', event.target.value === 'on'));
     this.#get('court-view').addEventListener('change', event => this.#settings.set('keepNear', event.target.value === 'near'));
     this.#get('volume-setting').addEventListener('input', event => {
@@ -139,6 +140,8 @@ export default class UI {
     const assistance = this.#settings.get('assistance');
     const difficulty = this.#settings.get('aiDifficulty');
     this.#get('ai-difficulty').value = difficulty;
+    this.#get('ball-speed').value = this.#settings.get('ballSpeed') * 100;
+    this.#text('ball-speed-value', `${this.#settings.get('ballSpeed').toFixed(2)}×`);
     this.#text('ai-difficulty-description', ({ easy: 'More short lobs and loose returns, with wider placement errors.',
       medium: 'Occasional short lobs and loose returns create chances to attack.',
       hard: 'Tighter placement and fewer loose returns, with occasional mistakes.' }[difficulty]) + ' Applies immediately to all AI fish.');

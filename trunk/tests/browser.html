@@ -143,6 +143,11 @@ try {
     }
     game.pause();check('Pause opens menu',d.querySelector('#menu-dialog').open);
     check('Retired movement and camera settings are removed',!d.querySelector('#shot-controls')&&!d.querySelector('#camera-setting'));
+    const ballSpeed=d.querySelector('#ball-speed');ballSpeed.value='150';ballSpeed.dispatchEvent(new w.Event('input'));
+    check('Ball speed applies immediately and shows its multiplier',game.ball.speed===1.5&&d.querySelector('#ball-speed-value').textContent==='1.50×');
+    check('Ball speed persists',JSON.parse(w.localStorage.getItem('deep-court.settings.v1')).ballSpeed===1.5);
+    ballSpeed.value='100';ballSpeed.dispatchEvent(new w.Event('input'));
+    check('Original ball speed can be restored',game.ball.speed===1);
     const bodyHits=d.querySelector('#body-hits');bodyHits.value='off';bodyHits.dispatchEvent(new w.Event('change'));
     check('Body-hit faults can be disabled immediately',!w.deepCourt.settings.get('bodyHits')&&d.querySelector('#guide-body-hits').textContent.includes('passes through every fish'));
     check('Body-hit setting persists',JSON.parse(w.localStorage.getItem('deep-court.settings.v1')).bodyHits===false);

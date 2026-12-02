@@ -34,7 +34,7 @@ export default class AIShotPressure {
     const travelTime = Math.max(0, distance - .9) / 4.4;
     const preparation = ball.age - this.#delay - travelTime - turnTime;
     const rushed = MathUtils.clamp((AIShotPressure.PREPARATION_TIME - preparation) / .32, 0, 1);
-    const velocity = ball.velocity;
+    const velocity = ball.actualVelocity ?? ball.velocity;
     const pace = MathUtils.clamp((Math.hypot(velocity.x, velocity.y, velocity.z) - 7) / 11, 0, 1);
     const stretch = MathUtils.clamp((MathUtils.distance(player, ball) - .85) / .38, 0, 1);
     const speed = player.speed ?? Math.hypot(player.velocity?.x ?? 0, player.velocity?.y ?? 0);
