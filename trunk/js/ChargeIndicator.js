@@ -22,21 +22,31 @@ export default class ChargeIndicator {
     let threshold = serving ? serve.safeCharge : type === 'attack' ? ShotSelector.SMASH_CHARGE : null;
     const ball = game.ball, rules = game.rules;
     const heightLimit = ShotSelector.contactHeightLimit(player, ball, rules, intent, end, 23, game.settings.get('aiDifficulty'));
-    const ready = !sidewall && type === 'attack' && charge > ShotSelector.SMASH_CHARGE && ball.active && ball.age >= .18 &&
+    const overheadReady = !serving && !sidewall && type === 'attack' && ball.active && ball.age >= .18 &&
       ball.z >= ShotSelector.HIGH_CONTACT && ball.z <= heightLimit && !rules.wallRebound &&
       rules.lastTeam !== player.team && (!rules.service || (rules.landed && rules.receiver === player.id)) &&
       ball.y * end >= -.65 && MathUtils.distance(player, ball) <= ShotSelector.ASSISTANCE[game.settings.get('assistance')].reach;
+    const ready = overheadReady && charge > ShotSelector.SMASH_CHARGE;
+    const rulo = !serving && !sidewall && !rules.wallRebound && ShotSelector.ruloIntent(intent);
+    const ruloReady = overheadReady && rulo;
+    if (rulo) threshold = ShotSelector.RULO.charge;
     const wallDefense = !serving && !sidewall && BackwallBoast.power(player, ball, rules, intent, end) !== null;
     const finish = !serving && ready ? ShotSelector.finishStatus(player, ball, rules, intent, end, 23, game.settings.get('aiDifficulty')) : null;
     const finishReady = Boolean(finish?.ready);
+    // Preview the stroke throughout preparation, even before the ball is in
+    // reach. Readiness remains a separate check at the actual contact window.
+    const stroke = serving ? null : sidewall ? 'Sidewall boast' : wallDefense ? 'Contrapared' :
+      ShotSelector.stroke(player, ball, rules, intent).name;
+    const shotLabel = serving || sidewall || wallDefense ? null : finishReady ? finish.kind.toUpperCase() : stroke.toUpperCase();
     if (finishReady) threshold = finish.threshold;
     if (sidewall) threshold = SidewallBoast.FULL_POWER_CHARGE;
     const label = serving ? (overhit ? 'OVERHIT RISK' : 'SERVE POWER') : sidewall ? 'SIDE GLASS' : wallDefense ? 'GLASS RETURN' : type.toUpperCase();
     const hint = serving ? `${serve.trajectoryLabel} serve` : sidewall ? `${sidewall.trajectory} diagonal · Charge for distance` :
-      finishReady ? `${finish.kind} ready` : ready ? 'Smash ready' :
+      finishReady ? `${finish.kind} ready` : ruloReady ? 'Rulo ready' : ready ? 'Smash ready' :
+      rulo ? 'Rulo · Release for soft overhead' :
       type === 'attack' && charge > ShotSelector.SMASH_CHARGE ? 'Smash power' :
       wallDefense ? 'Quick release · Own glass' : type === 'defense' && charge > .3 ? 'Lob' : 'Release to swing';
-    return { player, type, charge, threshold, ready, finishReady, finishKind: finishReady ? finish.kind : null, overhit, label, hint,
+    return { player, type, charge, threshold, ready, ruloReady, finishReady, finishKind: finishReady ? finish.kind : null, overhit, label, hint, stroke, shotLabel,
       color: overhit ? ChargeIndicator.COLORS.overhit : finishReady ? '#7cf4ce' : ChargeIndicator.COLORS[serving ? intent.type : type] };
   }
 
@@ -58,15 +68,16 @@ export default class ChargeIndicator {
     }
     if (state.threshold !== null) {
       const angle = start + state.threshold * turn;
-      ctx.strokeStyle = state.ready ? '#fffde6' : '#eff1d9aa'; ctx.lineWidth = state.ready ? 3 : 2;
-      if (state.ready) { ctx.shadowColor = '#fffde6'; ctx.shadowBlur = 9; }
+      const ready = state.ready || state.ruloReady;
+      ctx.strokeStyle = ready ? '#fffde6' : '#eff1d9aa'; ctx.lineWidth = ready ? 3 : 2;
+      if (ready) { ctx.shadowColor = '#fffde6'; ctx.shadowBlur = 9; }
       ctx.beginPath(); ctx.moveTo((rx - 4) * Math.cos(angle), (ry - 4) * Math.sin(angle));
       ctx.lineTo((rx + 4) * Math.cos(angle), (ry + 4) * Math.sin(angle)); ctx.stroke();
     }
-    if (state.finishReady) {
+    if (state.finishReady || state.ruloReady) {
       ctx.shadowColor = '#022e3b'; ctx.shadowBlur = 4;
       ctx.fillStyle = state.color; ctx.textAlign = 'center'; ctx.font = '700 11px system-ui';
-      ctx.fillText(state.finishKind.toUpperCase(), 0, -ry - 11);
+      ctx.fillText(state.ruloReady ? 'RULO' : state.finishKind.toUpperCase(), 0, -ry - 11);
     }
     ctx.restore();
   }

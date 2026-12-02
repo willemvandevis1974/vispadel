@@ -76,7 +76,6 @@ export default class Renderer {
     this.#enclosure(ctx, 'far');
     this.#serveAim(ctx, game);
     this.#landingMarker(ctx, game);
-    this.#shotAim(ctx, game);
     const objects = game.players.map(player => ({ kind: 'fish', item: player, depth: this.#camera.project(player.x, player.y, 0).depth }));
     objects.push({ kind: 'ball', item: game.ball, depth: this.#camera.project(game.ball.x, game.ball.y, game.ball.z).depth });
     objects.sort((a, b) => b.depth - a.depth);
@@ -94,6 +93,8 @@ export default class Renderer {
     this.#particles.drawAmbient(ctx, w, h, true);
     const vignette = ctx.createRadialGradient(w * .52, h * .49, h * .12, w * .5, h * .5, Math.max(w, h) * .66);
     vignette.addColorStop(0, '#002d3500'); vignette.addColorStop(1, '#001e37a6'); ctx.fillStyle = vignette; ctx.fillRect(0, 0, w, h);
+    // Aim text must remain readable above players, mesh and scenery.
+    this.#shotAim(ctx, game);
     ChargeIndicator.draw(ctx, this.#camera, ChargeIndicator.state(game));
     this.#playerLocator(ctx, game);
   }
@@ -252,8 +253,11 @@ export default class Renderer {
     ctx.beginPath(); ctx.moveTo(tip.x, tip.y);
     ctx.lineTo(tip.x - 10 * Math.cos(angle - .5), tip.y - 10 * Math.sin(angle - .5));
     ctx.lineTo(tip.x - 10 * Math.cos(angle + .5), tip.y - 10 * Math.sin(angle + .5)); ctx.closePath(); ctx.fill();
-    ctx.font = '600 10px "Trebuchet MS", sans-serif'; ctx.textAlign = 'center';
-    ctx.fillText(sidewall ? `SIDE GLASS · ${sidewall.trajectory.toUpperCase()}` : boast ? 'GLASS RETURN' : intent.type.toUpperCase(), tip.x, tip.y - 12);
+    const stroke = ShotSelector.stroke(player, game.ball, game.rules, intent).name.toUpperCase();
+    const label = sidewall ? `SIDE GLASS · ${sidewall.trajectory.toUpperCase()}` : boast ? 'GLASS RETURN' : `${intent.type.toUpperCase()} · ${stroke}`;
+    ctx.font = '700 12px "Trebuchet MS", sans-serif'; ctx.textAlign = 'center';
+    ctx.lineWidth = 4; ctx.strokeStyle = '#022e3bf2'; ctx.strokeText(label, tip.x, tip.y - 12);
+    ctx.fillText(label, tip.x, tip.y - 12);
     ctx.restore();
   }
   #serveAim(ctx, game) {

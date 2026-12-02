@@ -19,6 +19,7 @@ function scene(localY, ballY, x = 0, receiving = null) {
     drawImage(image) {
       actor = String(image.src).split('/').at(-1); calls.push(actor, `${actor}-facing:${facing}`);
     },
+    fillText(text) { calls.push(`text:${text}`); },
     fill() {
       if (ctx.fillStyle === '#073f4980') calls.push('net-mesh');
       if (ctx.fillStyle?.colors?.includes('#ffffe9')) calls.push('ball');
@@ -32,12 +33,12 @@ function scene(localY, ballY, x = 0, receiving = null) {
   const particles = { update() {}, drawAmbient() {}, drawWorld() {} };
   const view=new CourtView();view.update(receiving?.keepNear,receiving?.end??-1);
   const renderer = new Renderer(canvas, new Camera(view), particles), ball = new Ball();
-  ball.place(receiving?.ballX ?? x, ballY, .3);
+  ball.place(receiving?.ballX ?? x, ballY, receiving?.ballZ ?? .3);
   const player = (id, y, sprite) => ({ id, x, y, sprite, name: sprite, team: id,
     lane: id === 0 ? receiving?.lane ?? 1 : 1,
     animation: 0, speed: 0, swing: 0, controller: { kind: id === 0 ? 'human' : 'ai' } });
   renderer.render({ phase: receiving?.phase ?? 'rally', time: 10, playerLocatorAge: 10, ball, players: [player(0, localY, 'pip'), player(1, -localY, 'coral')],
-    settings: { get: () => 'precise' }, input: {},
+    settings: { get: () => 'precise' }, input: receiving?.aim ? { preparing: true, preview: () => receiving.aim } : {},
     score: { end: team => (team === 0 ? 1 : -1) * (receiving?.end ?? -1) },
     rules: receiving ? { service: receiving.service ?? true, lastTeam: 1, receiver: 0 } : null,
     servePreview: null, landing: null }, 1 / 60);
@@ -51,6 +52,19 @@ test('the reversed view keeps near-side fish in front of the net and forehand re
   assert.ok(calls.indexOf('pip.svg')>calls.lastIndexOf('net-tape'));
   const receiver=scene(7.95,-8,-2.35,{end:1,keepNear:true,lane:1,ballX:4});
   assert.ok(receiver.includes('pip.svg-facing:1'));assert.ok(receiver.includes('pip.svg-racket:1'));
+});
+
+test('aim labels show the expected stroke before contact and render above fish and net', () => {
+  for (const end of [-1, 1]) for (const keepNear of [false, true]) {
+    for (const [type, charge, stroke] of [['attack', .1, 'VÍBORA'], ['attack', .3, 'RULO'], ['attack', .6, 'SMASH'],
+      ['neutral', .6, 'BANDEJA'], ['defense', .6, 'LOB']]) {
+      const aim = { type, charge, aim: { x: Math.SQRT1_2, y: (type === 'defense' ? end : -end) * Math.SQRT1_2 } };
+      const calls = scene(end * 5, end * 2, 0, { end, keepNear, service: false, ballZ: 2.3, aim });
+      const label = calls.indexOf(`text:${type.toUpperCase()} · ${stroke}`);
+      assert.ok(label >= 0, JSON.stringify(calls));
+      assert.ok(label > calls.lastIndexOf('net-tape') && label > calls.indexOf('pip.svg'), JSON.stringify(calls));
+    }
+  }
 });
 
 test('players close to the net are covered by its mesh on the far side and cover its tape on the near side', () => {

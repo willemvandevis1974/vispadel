@@ -44,10 +44,13 @@ test('lob rises higher than drive; smash and bajada travel faster downward',()=>
   const smash=shot({z:2.5,charge:.7}),bandeja=shot({z:2.5});
   assert.ok(Math.abs(smash.velocity.y)>Math.abs(bandeja.velocity.y));assert.ok(smash.velocity.z<bandeja.velocity.z);
 });
-test('assistance presets have strictly increasing reach and aim assistance',()=>{
+test('Balanced retains contact assistance with inward aim correction disabled',()=>{
   const {precise,balanced}=ShotSelector.ASSISTANCE;
   assert.ok(precise.reach<balanced.reach);
-  assert.ok(precise.aimAssist<balanced.aimAssist);
+  assert.equal(precise.aimAssist,0);
+  assert.equal(balanced.aimAssist,0);
+  assert.ok(balanced.error<precise.error);
+  assert.ok(balanced.swingBuffer>precise.swingBuffer);
 });
 test('remote controller rejects stale commands and bounds untrusted movement',()=>{
   const controller=new RemoteController();assert.equal(controller.submit({sequence:4,move:{x:5,y:5},shot:{type:'attack',charge:9}}),true);

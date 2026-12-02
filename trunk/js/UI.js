@@ -232,9 +232,9 @@ export default class UI {
     status.hidden = !charge;
     status.setAttribute('aria-label', charge?.label ?? 'Shot charge');
     status.setAttribute('aria-valuenow', String(Math.round((charge?.charge ?? 0) * 100)));
-    status.setAttribute('aria-valuetext', charge ? `${charge.label} · ${Math.round(charge.charge * 100)}% · ${charge.hint}` : '');
+    status.setAttribute('aria-valuetext', charge ? `${charge.label}${charge.shotLabel ? ` · ${charge.shotLabel}` : ''} · ${Math.round(charge.charge * 100)}% · ${charge.hint}` : '');
     status.dataset.intent = charge?.type ?? 'neutral';
-    status.dataset.ready = String(Boolean(charge?.ready));
+    status.dataset.ready = String(Boolean(charge?.ready || charge?.ruloReady));
     status.dataset.overhit = String(Boolean(charge?.overhit));
     const hit = this.#get('touch-hit');
     hit.disabled = game.paused || !['serve', 'rally'].includes(game.phase) || (serving && (server.controller.kind !== 'human' || game.serveToss >= 0));
@@ -243,8 +243,8 @@ export default class UI {
     hit.style.setProperty('--shot-color', charge?.color ?? '#deef91');
     hit.classList.toggle('charging', Boolean(charge));
     this.#text('touch-hit-label', serving ? 'SERVE' : 'HIT');
-    this.#text('touch-hit-intent', charge?.finishReady ? charge.finishKind.toUpperCase() : charge?.label ?? (serving ? 'HOLD FOR POWER' : 'HOLD TO AIM'));
-    hit.setAttribute('aria-label', charge ? `${charge.label}, ${Math.round(charge.charge * 100)} percent. Release to swing.` : 'Hold to stop and aim. Release to hit.');
+    this.#text('touch-hit-intent', charge?.shotLabel ?? charge?.label ?? (serving ? 'HOLD FOR POWER' : 'HOLD TO AIM'));
+    hit.setAttribute('aria-label', charge ? `${charge.label}${charge.shotLabel ? `, ${charge.shotLabel}` : ''}, ${Math.round(charge.charge * 100)} percent. Release to swing.` : 'Hold to stop and aim. Release to hit.');
     this.#text('touch-stick-label', game.input.preparing ? 'AIM' : serving ? 'PLACE SERVE' : 'MOVE');
     this.#text('touch-instruction', serving ? 'Left/right: placement. Up: flat. Down: high. Hold SERVE for power.' : game.input.preparing ? 'Up: attack. Down: defense. Center: neutral. Release HIT to swing.' : 'Move into position. Hold HIT, aim, release.');
     this.#text('rally-count', ready ? '1 HUMAN · 3 AI' : `${game.stats.rally} SHOT RALLY · ${this.#settings.get('assistance').toUpperCase()}`);

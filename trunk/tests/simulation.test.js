@@ -442,6 +442,38 @@ test('directional Space produces the selected strokes through the real game loop
     game.dispose();
   }
 });
+test('a short diagonal Space hold plays a midcourt Rulo against a moving lob and active defenders',()=>{
+  for(const end of [-1,1])for(const side of [-1,1])for(const keepNear of [false,true])for(const assistance of ['precise','balanced']){
+    const {game,advance,key,settings}=harness();settings.set('keepNear',keepNear);settings.set('assistance',assistance);game.start();
+    try{
+      key('keydown','Space');advance(.05);key('keyup','Space');advance(.85);game.ball.stop();
+      if(end===1)for(let i=0;i<6;i++)game.score.award(i%2);
+      game.setController(1,new RemoteController());
+      const player=game.players[0];player.place(-side*2,end*5);game.players[1].place(side*3,end*8);
+      for(const opponent of game.players.slice(2))opponent.place(opponent.lane*2,-end*7);
+      advance(.05); // Let a changed court view reset input before the new gesture.
+      game.rules.beginServe({id:0,team:0},2.5,2);game.rules.floor(-2,-end*5);
+      game.rules.hit({id:2,team:1},{y:-end*5},'Lob');
+      const start={x:player.x+side*.9,y:end*3.5,z:3.1},contact={x:start.x,y:player.y,z:2.5};
+      game.ball.place(start.x,start.y,start.z);game.ball.launch(PhysicsWorld.solve(start,contact,.3));
+      const sign=game.viewSign,forward=(-end*sign)>0?'ArrowUp':'ArrowDown',sideways=(side*sign)>0?'ArrowRight':'ArrowLeft';
+      let human=null,reply=null,point=null;
+      game.on('hit',shot=>{if(shot.playerId===0)human={...shot,velocity:game.ball.velocity};else if(shot.playerId>=2&&!reply)reply=shot;});
+      game.on('point',result=>{point=result;});
+      key('keydown','Space');key('keydown',forward);key('keydown',sideways);advance(.3);
+      assert.equal(player.y,end*5);assert.equal(player.speed,0);
+      assert.equal(ChargeIndicator.state(game)?.ruloReady,true,JSON.stringify({end,side,keepNear,assistance,point,snapshot:game.snapshot()}));
+      key('keyup','Space');key('keyup',forward);key('keyup',sideways);advance(.05);
+      const diagnostic=()=>JSON.stringify({end,side,keepNear,assistance,human,reply,point,snapshot:game.snapshot()});
+      assert.equal(human?.name,'Rulo',diagnostic());assert.equal(human.family,'attack');
+      assert.ok(human.contactHeight>=ShotSelector.HIGH_CONTACT,diagnostic());
+      assert.ok(human.velocity.x*side>0&&human.velocity.y*end<0,diagnostic());
+      for(let i=0;i<80&&!reply&&!point;i++)advance(.05);
+      assert.ok(reply||point?.winner===0,diagnostic());
+      assert.equal(game.players[2].controller.kind,'ai');assert.equal(game.players[3].controller.kind,'ai');
+    }finally{game.dispose();}
+  }
+});
 test('keyboard smashes force weak replies while softer overheads allow comfortable returns against active defenders',()=>{
   const totals={soft:{quality:0,returns:0,weak:0,comfortable:0,winners:0},smash:{quality:0,returns:0,weak:0,comfortable:0,winners:0}};
   for(const end of [-1,1])for(let seed=1;seed<=12;seed++)for(const type of ['soft','smash']){

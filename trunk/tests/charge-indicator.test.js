@@ -63,6 +63,58 @@ test('the smash-ready glow stays off for low, distant, glass-return, friendly an
   assert.equal(ChargeIndicator.state(game).ready, false); input.dispose();
 });
 
+test('a keyboard Rulo has a visible cue that agrees with contact and the smash charge boundary', () => {
+  for (const end of [-1, 1]) for (const side of [-1, 1]) {
+    for (const charge of [.24, .3, .42, .43]) {
+      const { game, input, player, key } = charging(end, 'attack', charge);
+      key('keydown', side > 0 ? 'KeyD' : 'KeyA');
+      const indicator = ChargeIndicator.state(game);
+      const shot = new ShotSelector().choose(player, game.ball, game.rules, input.preview(end), end);
+      assert.equal(indicator.ruloReady, shot.name === 'Rulo');
+      if (indicator.ruloReady) {
+        assert.equal(indicator.hint, 'Rulo ready'); assert.equal(indicator.threshold, ShotSelector.RULO.charge);
+        const labels = [], ctx = new Proxy({ fillText(text) { labels.push(text); } }, { get: (target, key) => target[key] ?? (() => {}) });
+        ChargeIndicator.draw(ctx, { project: () => ({ x: 100, y: 100, scale: 50 }) }, indicator);
+        assert.deepEqual(labels, ['RULO']);
+        game.ball.place(.72, player.y, 1); assert.equal(ChargeIndicator.state(game).ruloReady, false);
+      }
+      input.dispose();
+    }
+  }
+  for (const change of [
+    game => { game.ball.place(4, -5, 2.3); },
+    game => { game.ball.place(.72, -5, 3.5); },
+    game => { game.rules.wallRebound = true; },
+    game => { game.rules.lastTeam = 0; },
+    game => { game.rules.service = true; game.rules.landed = false; }
+  ]) {
+    const { game, input, key } = charging(-1, 'attack', .3); key('keydown', 'KeyD'); change(game);
+    assert.equal(ChargeIndicator.state(game).ruloReady, false); input.dispose();
+  }
+});
+
+test('stroke names remain available during aiming before the ball is within contact reach', () => {
+  for (const end of [-1, 1]) for (const [type, charge, sideways, stroke] of [
+    ['attack', .1, true, 'Víbora'], ['attack', .3, true, 'Rulo'],
+    ['attack', .6, true, 'Smash'], ['neutral', .6, false, 'Bandeja'], ['defense', .6, false, 'Lob']
+  ]) {
+    const { game, input, player, key } = charging(end, type, charge);
+    if (sideways) key('keydown', 'KeyD');
+    game.ball.place(.72, end * 2, 2.3); game.ball.launch({ x: 0, y: end * 3, z: 0 });
+    const before = game.ball.snapshot(), intent = input.preview(end);
+    const selector = new ShotSelector(23), unpreviewed = new ShotSelector(23);
+    for (let frame = 0; frame < 5; frame++) {
+      const state = ChargeIndicator.state(game);
+      assert.equal(state.stroke, stroke); assert.equal(state.shotLabel, stroke.toUpperCase());
+      assert.equal(state.ready, false); assert.equal(state.ruloReady, false);
+    }
+    assert.deepEqual(game.ball.snapshot(), before);
+    assert.deepEqual(selector.choose(player, game.ball, game.rules, intent, end),
+      unpreviewed.choose(player, game.ball, game.rules, intent, end), 'Previewing must not consume shot randomness.');
+    input.dispose();
+  }
+});
+
 test('qualifying finish opportunities show a distinct por tres/cuatro indicator using the actual shot threshold', () => {
   for (const end of [-1, 1]) for (const side of [-1, 0, 1]) {
     const { game, input, player, key } = charging(end, 'attack', .8);

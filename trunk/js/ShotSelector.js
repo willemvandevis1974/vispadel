@@ -9,6 +9,7 @@ import AIShotPressure from './AIShotPressure.js';
 
 export default class ShotSelector {
   static SMASH_CHARGE = .42;
+  static RULO = Object.freeze({ charge: .24, minAim: .65, fullDistance: 5.5, maxDistance: 7 });
   static HIGH_CONTACT = 1.85;
   static MAX_CONTACT_HEIGHT = 3.15;
   static EASY_FINISH_DISTANCE_BONUS = 1;
@@ -28,13 +29,18 @@ export default class ShotSelector {
   });
   static ASSISTANCE = Object.freeze({
     precise: { reach: 1.1, aimAssist: 0, error: 1, swingBuffer: .08 },
-    balanced: { reach: 1.42, aimAssist: 0.45, error: 0.48, swingBuffer: .20 }
+    // Temporarily disable inward aim correction (previously .45).
+    balanced: { reach: 1.42, aimAssist: 0, error: 0.48, swingBuffer: .20 }
   });
   #random;
   #wallReturns = new WallReturnPlanner();
   #aiVariation;
   #seed;
   constructor(seed = 23) { this.#seed = seed; this.#random = MathUtils.seeded(seed); this.#aiVariation = new AIShotVariation(seed + 1471); }
+  static ruloIntent(command) {
+    return command.type === 'attack' && command.charge > this.RULO.charge && command.charge <= this.SMASH_CHARGE &&
+      Math.abs(command.aim.x) > this.RULO.minAim;
+  }
   static contactQuality(player, ball) {
     return MathUtils.clamp(1 - Math.abs(MathUtils.distance(player, ball) - .72) * .6 - player.speed * .025, .3, 1);
   }
@@ -104,6 +110,30 @@ export default class ShotSelector {
     }
     return false;
   }
+  /** Pure stroke selection shared by live contact and the aiming preview. */
+  static stroke(player, ball, rules, command, pressure = 0) {
+    const attack = command.type === 'attack', defense = command.type === 'defense', charge = command.charge;
+    const afterGlass = rules.wallRebound;
+    const high = ball.z >= ShotSelector.HIGH_CONTACT;
+    const half = rules.bounces === 1 && ball.bounceAge < 0.19 && ball.z < 0.65;
+    let name, flight, spin = 0, sideSpin = 0, targetDepth;
+    if (pressure > AIShotPressure.LOB_PRESSURE) { name = 'Lob'; flight = 2.05; targetDepth = 5.8; spin = -.5; }
+    else if (pressure > AIShotPressure.BLOCK_PRESSURE) { name = 'Block'; flight = 1.3 + pressure * .18; targetDepth = 5.1 - pressure * 1.1; spin = -.5; }
+    else if (attack && high && afterGlass) { name = 'Bajada'; flight = 0.78; targetDepth = 6.8; spin = 2; }
+    else if (high && attack && charge > ShotSelector.SMASH_CHARGE) { name = 'Smash'; flight = 0.56; targetDepth = 3.8; spin = 5; }
+    else if (high && ShotSelector.ruloIntent(command)) { name = 'Rulo'; flight = 1.05; targetDepth = 4.3; spin = 5.5; sideSpin = command.aim.x * 3.5; }
+    else if (high && attack && Math.abs(command.aim.x) > 0.38) { name = 'Víbora'; flight = 0.96; targetDepth = 7.5; spin = -1.5; sideSpin = command.aim.x * 4; }
+    else if (high && defense && charge < 0.3 && Math.abs(command.aim.x) > 0.55) { name = 'Gancho'; flight = 1.35; targetDepth = 6.9; sideSpin = command.aim.x * 2.5; }
+    else if (high && (!defense || charge < 0.32)) { name = 'Bandeja'; flight = 1.18; targetDepth = 7.1; spin = -2.5; }
+    else if (defense && charge > 0.30) { name = 'Lob'; flight = 2.45; targetDepth = 8.2; spin = -0.5; }
+    else if (defense && Math.abs(player.y) < 2.4 && afterGlass) { name = 'Dormilona'; flight = 1.08; targetDepth = .8; spin = -3.4; }
+    else if (defense && Math.abs(player.y) < 2.4) { name = 'Dejada'; flight = 1.12; targetDepth = 1.1; spin = -3; }
+    else if (defense && Math.abs(player.y) < 5.8) { name = 'Chiquita'; flight = 1.45; targetDepth = 1.9; spin = -2; }
+    else if (half) { name = 'Half-volley'; flight = 1.42; targetDepth = 6.8; spin = -0.8; }
+    else if (rules.bounces === 0) { name = 'Volley'; flight = attack ? 0.95 : defense ? 1.25 : 1.1; targetDepth = attack ? 7.0 : defense ? 3.2 : 6.2; spin = -1.5; }
+    else { name = ball.x < player.x - 0.15 ? 'Backhand' : 'Forehand'; flight = attack ? 1.3 : defense ? 1.65 : 1.48; targetDepth = attack ? 7.9 : defense ? 6.4 : 7.1; spin = attack ? 1.8 : defense ? -1.2 : .4; }
+    return { name, flight, spin, sideSpin, targetDepth };
+  }
   choose(player, ball, rules, command, end, assistance = 'balanced', aiContext = {}) {
     const pressure = player.controller?.kind === 'ai' ?
       (player.controller.contactPressure?.(player, ball, rules, aiContext.difficulty) ?? 0) : 0;
@@ -121,25 +151,8 @@ export default class ShotSelector {
         quality: pressure > 0 ? quality : MathUtils.clamp(1 - Math.abs(MathUtils.distance(player, ball) - 0.72) * 0.6, 0.3, 1),
         target: wall.target, family: 'defense' };
     }
-    const afterGlass = rules.wallRebound;
     const high = ball.z >= ShotSelector.HIGH_CONTACT;
-    const half = rules.bounces === 1 && ball.bounceAge < 0.19 && ball.z < 0.65;
-    let name, flight, spin = 0, sideSpin = 0, targetDepth;
-    if (pressure > AIShotPressure.LOB_PRESSURE) { name = 'Lob'; flight = 2.05; targetDepth = 5.8; spin = -.5; }
-    else if (pressure > AIShotPressure.BLOCK_PRESSURE) { name = 'Block'; flight = 1.3 + pressure * .18; targetDepth = 5.1 - pressure * 1.1; spin = -.5; }
-    else if (attack && high && afterGlass) { name = 'Bajada'; flight = 0.78; targetDepth = 6.8; spin = 2; }
-    else if (high && attack && charge > ShotSelector.SMASH_CHARGE) { name = 'Smash'; flight = 0.56; targetDepth = 3.8; spin = 5; }
-    else if (high && attack && charge > 0.24 && Math.abs(command.aim.x) > 0.65) { name = 'Rulo'; flight = 1.05; targetDepth = 4.3; spin = 5.5; sideSpin = command.aim.x * 3.5; }
-    else if (high && attack && Math.abs(command.aim.x) > 0.38) { name = 'Víbora'; flight = 0.96; targetDepth = 7.5; spin = -1.5; sideSpin = command.aim.x * 4; }
-    else if (high && defense && charge < 0.3 && Math.abs(command.aim.x) > 0.55) { name = 'Gancho'; flight = 1.35; targetDepth = 6.9; sideSpin = command.aim.x * 2.5; }
-    else if (high && (!defense || charge < 0.32)) { name = 'Bandeja'; flight = 1.18; targetDepth = 7.1; spin = -2.5; }
-    else if (defense && charge > 0.30) { name = 'Lob'; flight = 2.45; targetDepth = 8.2; spin = -0.5; }
-    else if (defense && Math.abs(player.y) < 2.4 && afterGlass) { name = 'Dormilona'; flight = 1.08; targetDepth = .8; spin = -3.4; }
-    else if (defense && Math.abs(player.y) < 2.4) { name = 'Dejada'; flight = 1.12; targetDepth = 1.1; spin = -3; }
-    else if (defense && Math.abs(player.y) < 5.8) { name = 'Chiquita'; flight = 1.45; targetDepth = 1.9; spin = -2; }
-    else if (half) { name = 'Half-volley'; flight = 1.42; targetDepth = 6.8; spin = -0.8; }
-    else if (rules.bounces === 0) { name = 'Volley'; flight = attack ? 0.95 : defense ? 1.25 : 1.1; targetDepth = attack ? 7.0 : defense ? 3.2 : 6.2; spin = -1.5; }
-    else { name = ball.x < player.x - 0.15 ? 'Backhand' : 'Forehand'; flight = attack ? 1.3 : defense ? 1.65 : 1.48; targetDepth = attack ? 7.9 : defense ? 6.4 : 7.1; spin = attack ? 1.8 : defense ? -1.2 : .4; }
+    let { name, flight, spin, sideSpin, targetDepth } = ShotSelector.stroke(player, ball, rules, command, pressure);
     const tuning = ShotSelector.shotTuning(player, ball, this.#seed, aiContext.difficulty);
     const finish = name === 'Smash' && quality >= tuning.finish.quality ?
       ShotSelector.finishStatus(player, ball, rules, command, end, this.#seed, aiContext.difficulty) : null;
@@ -182,11 +195,14 @@ export default class ShotSelector {
       const fence = tuning.fence;
       const wide = MathUtils.clamp((Math.abs(aimX) - fence.minAim) / (fence.fullAim - fence.minAim), 0, 1);
       const contact = MathUtils.clamp((quality - fence.minQuality) / (fence.fullQuality - fence.minQuality), 0, 1);
-      const position = MathUtils.clamp((fence.maxDistance - Math.abs(ball.y)) / (fence.maxDistance - fence.fullDistance), 0, 1);
+      // The soft topspin overhead can find the mesh from midcourt as well.
+      // Ordinary drives and volleys still need their closer net position.
+      const range = name === 'Rulo' ? ShotSelector.RULO : fence;
+      const position = MathUtils.clamp((range.maxDistance - Math.abs(ball.y)) / (range.maxDistance - range.fullDistance), 0, 1);
       const angle = wide * contact * position;
       lateralAim = MathUtils.lerp(lateralAim, Math.sign(aimX) * fence.width, angle);
       targetDepth = MathUtils.lerp(targetDepth, Math.min(targetDepth, fence.depth), angle);
-      if (attack) flight *= MathUtils.lerp(1, fence.pace, angle);
+      if (attack && name !== 'Rulo') flight *= MathUtils.lerp(1, fence.pace, angle);
     }
     if (attack && !high) flight *= 1 - MathUtils.clamp(charge, 0, 1) * 0.14;
     if (!attack && !defense) flight *= 1 - MathUtils.clamp(charge, 0, 1) * 0.08;

@@ -101,12 +101,35 @@ test('phone UI serves and aims through real touch bindings, shows charge and can
   pointer('touch-hit', 'pointerdown', 3); advance(.3);
   assert.equal(game.players[0].x, x); assert.equal(get('touch-stick-label').textContent, 'AIM');
   pointer('touch-stick', 'pointermove', 2, 50, 18); advance(.1);
-  assert.equal(get('touch-hit-intent').textContent, 'ATTACK');
+  assert.equal(get('touch-hit-intent').textContent, 'VOLLEY');
   get('phone-menu').click();
   assert.equal(game.paused, true); assert.equal(game.input.touchActive, false); assert.equal(game.input.charge, 0);
   pointer('touch-hit', 'pointerup', 3); get('resume-button').click(); advance(.1);
   assert.equal(game.players[0].pending, null); assert.equal(game.input.preparing, false);
   game.dispose();
+});
+
+test('touch HIT previews overhead and lob names while the incoming ball is still out of reach', () => {
+  for (const end of [-1, 1]) for (const [charge, x, y, expected] of [
+    [.1, 82, 18, 'VÍBORA'], [.3, 82, 18, 'RULO'], [.6, 82, 18, 'SMASH'],
+    [.6, 50, 50, 'BANDEJA'], [.6, 50, 82, 'LOB']
+  ]) {
+    const { game, get, advance, pointer } = harness();
+    try {
+      get('play-button').click(); pointer('touch-hit', 'pointerdown', 1); advance(.1); pointer('touch-hit', 'pointerup', 1); advance(.9);
+      game.ball.stop();
+      if (end === 1) for (let i = 0; i < 6; i++) game.score.award(i % 2);
+      for (const other of game.players.slice(1)) game.setController(other.id, new RemoteController());
+      game.players[0].place(0, end * 5); advance(.05);
+      game.rules.beginServe({ id: 0, team: 0 }, 2.5, 2); game.rules.floor(-2, -end * 5);
+      game.rules.hit({ id: 2, team: 1 }, { y: -end * 5 }, 'Lob');
+      game.ball.place(.72, end * 2, 3); game.ball.launch({ x: 0, y: 0, z: 1.8 });
+      pointer('touch-hit', 'pointerdown', 3); pointer('touch-stick', 'pointerdown', 2, x, y); advance(charge);
+      assert.equal(get('touch-hit-intent').textContent, expected);
+      assert.equal(get('shot-charge-status').dataset.ready, 'false');
+      assert.match(get('touch-hit').getAttribute('aria-label'), new RegExp(expected));
+    } finally { game.dispose(); }
+  }
 });
 
 test('a quick backward touch chase previews and hits a backwall boast at either end while stopping immediately', () => {

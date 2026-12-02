@@ -127,6 +127,36 @@ test('ordinary groundstrokes and volleys reach the mesh from central and crossco
   }
 });
 
+test('soft Rulo overheads from midcourt bounce legally before reaching the opposing fence', () => {
+  for (const end of [-1, 1]) for (const side of [-1, 1]) for (const x of [0, -side * 2.5, side * 2.5]) {
+    for (const depth of [4.5, 5, 5.5]) for (const height of [1.85, 2.4, 3.1]) {
+      for (const assistance of ['precise', 'balanced']) {
+        const court = new Court(), score = new Scoreboard(), ball = new Ball(), events = [];
+        if (end === 1) for (let i = 0; i < 4; i++) score.award(0);
+        const rules = new RallyRules(court, score);
+        ball.place(x, end * depth, height);
+        const player = { id: 0, team: 0, x: x - side * .9, y: ball.y, speed: 0 };
+        rules.beginServe({ id: 2, team: 1 }, 2.5, 0); rules.floor(-2, end * 5);
+        const shot = new ShotSelector(23).choose(player, ball, rules,
+          { type: 'attack', charge: .3, aim: { x: side * Math.SQRT1_2, y: -end * Math.SQRT1_2 } }, end, assistance);
+        const smash = new ShotSelector(23).choose(player, ball, rules,
+          { type: 'attack', charge: .6, aim: { x: side * Math.SQRT1_2, y: -end * Math.SQRT1_2 } }, end, assistance);
+        rules.hit(player, ball, shot.name); ball.launch(shot.velocity, shot.spin);
+        const physics = new PhysicsWorld(court, (type, point) => events.push({ type, ...point }), () => .9);
+        for (let i = 0; i < 600 && !rules.result && events.length < 2; i++) physics.step(ball, rules, 1 / 120);
+        const diagnostic = JSON.stringify({ end, side, x, depth, height, assistance, events, result: rules.result });
+        assert.equal(shot.name, 'Rulo', diagnostic);
+        assert.deepEqual(events.map(event => event.type), ['bounce', 'fence'], diagnostic);
+        assert.ok(events.every(event => event.y * end < 0), diagnostic);
+        assert.ok(events[1].x * side > 4.9 && Math.abs(events[1].y) < 6, diagnostic);
+        assert.equal(rules.result, null, diagnostic);
+        assert.ok(Math.hypot(shot.velocity.x, shot.velocity.y) < Math.hypot(smash.velocity.x, smash.velocity.y),
+          'The fence placement must retain a softer pace than a full smash.');
+      }
+    }
+  }
+});
+
 test('short fence angles require deliberate aim, good contact and net position; lobs stay deep', () => {
   function choose({ x = Math.SQRT1_2, depth = 3, speed = 0, type = 'attack' } = {}) {
     const ball = new Ball(); ball.place(0, -depth, 1);
