@@ -2,12 +2,17 @@ import MathUtils from './MathUtils.js';
 import ShotIntent from './ShotIntent.js';
 import CourtView from './CourtView.js';
 
+const STICK_AIM_RANGE = 0.32;
+const STICK_MOVE_RANGE = 0.40;
+const STICK_DEAD_ZONE = STICK_AIM_RANGE * 0.16;
+
 export default class InputManager {
   #keys = new Set();
   #charges = { space: 0, attack: 0, defense: 0 };
   #suppressed = new Set();
   #released = null;
   #virtual = { x: 0, y: 0 };
+  #touchMove = null;
   #abort = new AbortController();
   #onPause;
   #onInterrupt;
@@ -87,12 +92,12 @@ export default class InputManager {
   #held(type) {
     return type === 'space' ? this.#keys.has('Space') || this.#keys.has('TouchHit') : type === 'attack' ? this.#keys.has('TouchAttack') : this.#keys.has('TouchDefense');
   }
-  #direction(aiming = false) {
+  #direction(aiming = false, stick = this.#virtual) {
     // Held movement keys become shot directions immediately when Space stops the player.
     const held = code => this.#keys.has(code);
     const useStick = !aiming || this.#touchPreparing;
-    const x = Number(held('KeyD') || held('ArrowRight')) - Number(held('KeyA') || held('ArrowLeft')) + (useStick ? this.#virtual.x : 0);
-    const y = Number(held('KeyW') || held('ArrowUp')) - Number(held('KeyS') || held('ArrowDown')) - (useStick ? this.#virtual.y : 0);
+    const x = Number(held('KeyD') || held('ArrowRight')) - Number(held('KeyA') || held('ArrowLeft')) + (useStick ? stick.x : 0);
+    const y = Number(held('KeyW') || held('ArrowUp')) - Number(held('KeyS') || held('ArrowDown')) - (useStick ? stick.y : 0);
     return this.#view.vector(MathUtils.normalize(x, y));
   }
   #command(release, end) {
@@ -107,10 +112,10 @@ export default class InputManager {
       this.#releaseShot(button);
     }
     const planted = this.preparing || Boolean(this.#released?.planted);
-    const move = planted ? { x: 0, y: 0 } : this.#direction();
+    const move = planted ? { x: 0, y: 0 } : this.#direction(false, this.#touchMove ?? this.#virtual);
     const aim = this.#released?.planted ? { ...this.#released.aim } : this.#direction(this.preparing);
     const shot = this.#released ? this.#command(this.#released, end) : null; this.#released = null;
-    return { move, aim, shot, ...(planted ? { planted: true } : {}) };
+    return { move, aim, shot, ...(planted ? { planted: true } : {}), ...(this.#touchMove ? { directMovement: true } : {}) };
   }
   bindTouch(stick, buttons) {
     let pointer = null;
@@ -126,17 +131,23 @@ export default class InputManager {
     };
     const update = event => {
       const rect = stick.getBoundingClientRect();
-      const x = (event.clientX - rect.left - rect.width / 2) / (rect.width * 0.32);
-      const y = (event.clientY - rect.top - rect.height / 2) / (rect.height * 0.32);
-      const length = Math.hypot(x, y), deadZone = .16;
-      const magnitude = Math.min(1, Math.max(0, (length - deadZone) / (1 - deadZone)));
-      this.#virtual = length ? { x: x / length * magnitude, y: y / length * magnitude } : { x: 0, y: 0 };
-      stick.style.setProperty('--stick-x', `${this.#virtual.x * 24}px`);
-      stick.style.setProperty('--stick-y', `${this.#virtual.y * 24}px`);
+      const x = (event.clientX - rect.left - rect.width / 2) / rect.width;
+      const y = (event.clientY - rect.top - rect.height / 2) / rect.height;
+      const length = Math.hypot(x, y);
+      const direction = length ? { x: x / length, y: y / length } : { x: 0, y: 0 };
+      const travel = range => MathUtils.clamp((length - STICK_DEAD_ZONE) / (range - STICK_DEAD_ZONE), 0, 1);
+      const aim = travel(STICK_AIM_RANGE), move = travel(STICK_MOVE_RANGE);
+      // Use more of the stick's travel for walking, with a gentler response near center.
+      const speed = MathUtils.lerp(move, move ** 2, 0.4);
+      this.#virtual = { x: direction.x * aim, y: direction.y * aim };
+      this.#touchMove = { x: direction.x * speed, y: direction.y * speed };
+      stick.style.setProperty('--stick-x', `${direction.x * move * 24}px`);
+      stick.style.setProperty('--stick-y', `${direction.y * move * 24}px`);
     };
     const releaseStick = () => {
       const previous = pointer; pointer = null;
       this.#virtual = { x: 0, y: 0 };
+      this.#touchMove = null;
       stick.style.setProperty('--stick-x', '0px'); stick.style.setProperty('--stick-y', '0px');
       releaseCapture(stick, previous);
     };

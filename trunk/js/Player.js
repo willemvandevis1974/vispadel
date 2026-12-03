@@ -10,6 +10,7 @@ export default class Player {
   #controller;
   #x = 0; #y = 0;
   #vx = 0; #vy = 0;
+  #directMovement = false;
   #animation = 0;
   #swing = 0;
   #pending = null;
@@ -41,8 +42,8 @@ export default class Player {
     this.#x = nextX; this.#y = y;
     this.#animation += dt * (2 + this.speed * 2.5);
   }
-  setController(controller) { this.#controller.dispose(); this.#controller = controller; this.#pending = null; }
-  place(x, y) { this.#x = x; this.#y = y; this.#vx = 0; this.#vy = 0; this.#pending = null; this.#cooldown = 0; this.#controller.reset(); }
+  setController(controller) { this.#controller.dispose(); this.#controller = controller; this.#pending = null; this.#directMovement = false; }
+  place(x, y) { this.#x = x; this.#y = y; this.#vx = 0; this.#vy = 0; this.#pending = null; this.#cooldown = 0; this.#directMovement = false; this.#controller.reset(); }
   update(context, dt, assistance) {
     const command = this.#controller.sample(context, dt);
     this.#cooldown = Math.max(0, this.#cooldown - dt);
@@ -60,10 +61,14 @@ export default class Player {
       return;
     }
     // Movement axes follow the visible court, independent of which end the team occupies.
-    const speed = 4.4;
     const moving = Math.hypot(command.move.x, command.move.y) > 0.05;
-    this.#vx = MathUtils.damp(this.#vx, command.move.x * speed, moving ? 12 : 18, dt);
-    this.#vy = MathUtils.damp(this.#vy, command.move.y * speed, moving ? 12 : 18, dt);
+    // A neutral command on stick release also stops immediately.
+    const direct = command.directMovement || (this.#directMovement && !moving);
+    this.#directMovement = Boolean(command.directMovement);
+    const vx = command.move.x * 4.4, vy = command.move.y * 4.4;
+    const response = moving ? 12 : 18;
+    this.#vx = direct ? vx : MathUtils.damp(this.#vx, vx, response, dt);
+    this.#vy = direct ? vy : MathUtils.damp(this.#vy, vy, response, dt);
     this.#x = MathUtils.clamp(this.#x + this.#vx * dt, -4.66, 4.66);
     this.#y = MathUtils.clamp((this.#y + this.#vy * dt) * context.end, 0.38, 9.65) * context.end;
     this.#animation += dt * (2 + this.speed * 2.5);

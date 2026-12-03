@@ -36,7 +36,7 @@ function controls(end = -1, rally = true) {
 test('touch HIT stops and aims attack, defense and neutral at both ends with release-time aim', () => {
   for (const end of [-1, 1]) {
     const { input, stick, hit } = controls(end);
-    pointer(stick, 'pointerdown', 1, 50, 18);
+    pointer(stick, 'pointerdown', 1, 50, 9);
     assert.equal(input.poll(.1, end).move.y, -end);
     pointer(hit, 'pointerdown', 2);
     const held = input.poll(.6, end);
@@ -46,7 +46,7 @@ test('touch HIT stops and aims attack, defense and neutral at both ends with rel
     pointer(stick, 'pointermove', 1, 51, 49); assert.equal(input.preview(end).type, 'neutral');
     pointer(stick, 'pointermove', 1, 74, 26); assert.equal(input.preview(end).type, 'attack');
     pointer(hit, 'pointerup', 2);
-    pointer(stick, 'pointermove', 1, 50, 82);
+    pointer(stick, 'pointermove', 1, 50, 91);
     const released = input.poll(.01, end);
     assert.equal(released.shot.type, 'attack'); assert.equal(released.shot.charge, .6);
     assert.ok(released.shot.aim.y * end < 0); assert.ok(Math.abs(released.shot.aim.x) > .7);
@@ -60,15 +60,21 @@ test('the stick has a reachable neutral and preserves proportional analog moveme
   const { input, stick } = controls();
   pointer(stick, 'pointerdown', 1, 54, 50); assert.deepEqual(input.poll(.1).move, { x: 0, y: 0 });
   pointer(stick, 'pointermove', 1, 66, 50); const partial = input.poll(.1).move.x;
-  assert.ok(partial > .3 && partial < .6);
-  pointer(stick, 'pointermove', 1, 82, 50); assert.equal(input.poll(.1).move.x, 1);
+  assert.ok(partial > .15 && partial < .25);
+  pointer(stick, 'pointermove', 1, 82, 50);
+  const nearerEdge = input.poll(.1).move.x;
+  assert.ok(nearerEdge > partial && nearerEdge < 1);
+  pointer(stick, 'pointermove', 1, 91, 50); assert.equal(input.poll(.1).move.x, 1);
+  pointer(stick, 'pointermove', 1, 91, 9);
+  const diagonal = input.poll(.1).move;
+  assert.ok(Math.abs(Math.hypot(diagonal.x, diagonal.y) - 1) < 1e-8);
   pointer(stick, 'pointerup', 1); assert.deepEqual(input.poll(.1).move, { x: 0, y: 0 });
   assert.equal(stick.properties.get('--stick-x'), '0px'); input.dispose();
 });
 
 test('unrelated fingers cannot replace the joystick or release another finger\'s charge', () => {
   const { input, stick, hit } = controls();
-  pointer(stick, 'pointerdown', 1, 50, 18); pointer(stick, 'pointerdown', 3, 50, 82);
+  pointer(stick, 'pointerdown', 1, 50, 9); pointer(stick, 'pointerdown', 3, 50, 82);
   pointer(stick, 'pointerup', 3); assert.equal(input.poll(.1).move.y, 1);
   pointer(hit, 'pointerdown', 2); input.poll(.4);
   pointer(hit, 'pointerdown', 4); pointer(hit, 'pointerup', 4);
@@ -128,6 +134,37 @@ test('touch preparation stops actual player momentum and stays planted through a
   assert.equal(player.x, x); player.consumeShot();
   for (let i = 0; i < 10; i++) player.update(context, 1 / 120, 'balanced');
   assert.ok(player.x > x); input.dispose();
+});
+
+test('touch footwork starts, reverses and stops in one gameplay step', () => {
+  const { input, stick } = controls();
+  const player = new Player({ id: 0, team: 0, lane: 1, name: 'Test', sprite: 'pip', controller: new KeyboardController(input) });
+  player.place(0, -5);
+  const dt = 1 / 120;
+  const step = () => player.update({ player, end: -1, phase: 'rally' }, dt, 'balanced');
+  for (const ending of ['pointerup', 'pointercancel', 'pointermove']) {
+    pointer(stick, 'pointerdown', 1, 66, 50);
+    step();
+    assert.ok(player.speed > .7 && player.speed < 1.1);
+    pointer(stick, 'pointermove', 1, 91, 50);
+    step();
+    assert.equal(player.velocity.x, 4.4);
+    pointer(stick, 'pointermove', 1, 9, 50);
+    step();
+    assert.equal(player.velocity.x, -4.4);
+    const position = player.x;
+    pointer(stick, ending, 1);
+    for (let i = 0; i < 12; i++) step();
+    assert.equal(player.speed, 0);
+    assert.equal(player.x, position);
+  }
+  pointer(stick, 'pointerup', 1);
+  const key = new Event('keydown', { cancelable: true });
+  Object.defineProperty(key, 'code', { value: 'ArrowRight' });
+  window.dispatchEvent(key);
+  step();
+  assert.ok(Math.abs(player.velocity.x - 4.4 * (1 - Math.exp(-12 * dt))) < 1e-8);
+  input.dispose();
 });
 
 test('phone camera fills the available space while keeping the enclosure clear of thumb areas and safe-area insets', () => {
