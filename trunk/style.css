@@ -1641,7 +1641,7 @@ body:not(.welcoming) .touch-hits { flex-direction:column }
   position:fixed; inset:0; visibility:hidden; pointer-events:none;
   padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);
 }
-.touch-move { display:flex; flex-direction:column; align-items:center; gap:8px }
+.touch-move { display:flex; flex-direction:column; align-items:center; gap:8px; touch-action:none }
 .touch-move>span { color:#b7d1bd; font-size:10px; font-weight:700; letter-spacing:1.4px }
 .touch-instruction { display:none }
 #touch-hit {
@@ -1661,7 +1661,7 @@ body:not(.welcoming) .phone-layout .game-tools { display:none }
 .phone-layout #score-wrap,.phone-layout #sound-button { display:none }
 #game-shell.phone-layout .game-tools .top-actions { display:flex; flex-direction:row; gap:8px; justify-content:flex-end }
 .phone-layout .game-tools .icon-button,.phone-layout .game-tools .menu-button { width:46px; height:46px; padding:10px; flex:none }
-.phone-layout .game-tools .menu-button>span,.phone-layout #fullscreen-button { display:none }
+.phone-layout .game-tools .menu-button>span,.phone-layout #fullscreen-button[data-unavailable] { display:none }
 .phone-layout .game-tools .menu-button svg { width:24px; height:24px }
 body:not(.welcoming) .phone-layout .game-tools .footer-right { display:none }
 .phone-layout #game-info .control-dock,.phone-layout #game-info .play-hint,.phone-layout #game-info .shot-feedback { display:none }
@@ -1679,22 +1679,41 @@ body:not(.welcoming) .phone-layout .touch-hits button { width:96px; height:96px 
   border:2px solid #b7d3bf65;
 }
 .phone-layout .touch-stick>span { width:42px; height:42px; background:#c4e2ad55 }
+.phone-layout .touch-move { align-self:stretch; justify-content:center }
 body:not(.welcoming) .phone-portrait .touch-controls:not([hidden]) {
   display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:12px;
-  padding:2px 0;
 }
+/* Extend the hit area from the left edge without moving the drawn joystick. */
+.phone-portrait .touch-move::before {
+  content:"";
+  position:absolute;
+  left:calc(-12px - var(--phone-safe-left));
+  bottom:0;
+  width:50vw;
+  height:50vw;
+}
+.phone-portrait .phone-actions { position:relative }
 body:not(.welcoming) .phone-portrait .touch-stick,
 body:not(.welcoming) .phone-portrait .touch-hits button { width:clamp(88px,26vw,112px); height:clamp(88px,26vw,112px) }
-.phone-score,.phone-menu { display:none }
+.phone-score,.phone-actions { display:none }
 .touch-center { min-width:0 }
 .phone-layout .touch-center { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; pointer-events:none }
 .phone-layout .phone-score { display:flex; flex-direction:column; align-items:center; gap:2px; color:var(--cream); text-align:center; max-width:100% }
 .phone-layout .phone-score-label { font-size:8px; letter-spacing:.7px; color:#a8c5b3 }
 .phone-layout #phone-score-points { font-size:clamp(20px,6.5vw,28px); line-height:1.1; font-weight:500; white-space:nowrap; color:var(--lime) }
 .phone-layout #phone-score-detail { font-size:8px; line-height:1.5; color:#aac6b5; white-space:nowrap }
+.phone-layout .phone-actions { display:flex; gap:4px; pointer-events:auto }
 .phone-layout .phone-menu { display:block; pointer-events:auto; min-width:48px; min-height:44px; padding:8px; background:transparent; color:#c6d9c4; border:1px solid #b0d0b53d; border-radius:7px; font-size:9px; letter-spacing:1px }
+.phone-layout #phone-fullscreen { width:44px; height:44px }
 .phone-layout .touch-instruction { display:none }
-body:not(.welcoming) .phone-layout:not(.phone-portrait) .touch-controls:not([hidden]) { align-items:flex-start; padding-top:clamp(16px,8vh,40px) }
+body:not(.welcoming) .phone-layout:not(.phone-portrait) .touch-controls:not([hidden]) {
+  --phone-control-inset:clamp(16px,8vh,40px);
+  align-items:flex-start; padding-top:var(--phone-control-inset);
+}
+.phone-layout:not(.phone-portrait) .touch-move {
+  width:114px; padding-right:18px; justify-content:flex-start;
+  margin-top:calc(-1 * var(--phone-control-inset)); padding-top:var(--phone-control-inset);
+}
 .phone-layout:not(.phone-portrait) .touch-center { position:absolute; right:0; bottom:4px; width:96px }
 .phone-layout:not(.phone-portrait) #phone-score-points { font-size:23px }
 .phone-layout:not(.phone-portrait) #touch-hit strong { font-size:16px }

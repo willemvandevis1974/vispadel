@@ -83,13 +83,28 @@ test('unrelated fingers cannot replace the joystick or release another finger\'s
   pointer(stick, 'pointerup', 1); input.dispose();
 });
 
-test('interrupted touches, pause resets and rotation cancel charges, clear captures and never swing later', () => {
-  for (const cancel of ['button cancel', 'stick cancel', 'lost button', 'lost stick', 'blur', 'rotation', 'pause']) {
+test('interrupting the shot finger cancels the charge while the joystick keeps steering', () => {
+  for (const event of ['pointercancel', 'lostpointercapture']) {
     const { input, stick, hit } = controls();
     pointer(stick, 'pointerdown', 1, 50, 18); pointer(hit, 'pointerdown', 2); input.poll(.6);
-    if (cancel === 'button cancel') pointer(hit, 'pointercancel', 2);
+    pointer(hit, event, 2); pointer(hit, 'pointerup', 2);
+    pointer(stick, 'pointermove', 1, 91, 50);
+    assert.equal(input.preparing, false);
+    assert.equal(input.charge, 0);
+    assert.equal(hit.captured.size, 0);
+    assert.equal(stick.captured.size, 1);
+    const { move, shot } = input.poll(.1);
+    assert.deepEqual(move, { x: 1, y: 0 });
+    assert.equal(shot, null);
+    input.dispose();
+  }
+});
+
+test('joystick interruption, pause resets and rotation cancel charges, clear captures and never swing later', () => {
+  for (const cancel of ['stick cancel', 'lost stick', 'blur', 'rotation', 'pause']) {
+    const { input, stick, hit } = controls();
+    pointer(stick, 'pointerdown', 1, 50, 18); pointer(hit, 'pointerdown', 2); input.poll(.6);
     if (cancel === 'stick cancel') pointer(stick, 'pointercancel', 1);
-    if (cancel === 'lost button') pointer(hit, 'lostpointercapture', 2);
     if (cancel === 'lost stick') pointer(stick, 'lostpointercapture', 1);
     if (cancel === 'blur') window.dispatchEvent(new Event('blur'));
     if (cancel === 'rotation') window.dispatchEvent(new Event('orientationchange'));

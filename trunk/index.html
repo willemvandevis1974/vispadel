@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="theme-color" content="#073c46">
   <meta name="description" content="Padel below sea level. A doubles game of glass rebounds, clever lobs, and fish with surprisingly good footwork.">
   <title>Deep Court — Underwater Padel</title>
@@ -76,14 +77,17 @@
     </footer>
 
     <div class="touch-controls" id="touch-controls" hidden>
-      <div class="touch-move"><div id="touch-stick" class="touch-stick" aria-label="Drag to move. While holding Hit, drag to aim."><span></span></div><span id="touch-stick-label">MOVE</span></div>
+      <div class="touch-move" id="touch-move" aria-label="Drag to move. While holding Hit, drag to aim."><div id="touch-stick" class="touch-stick"><span></span></div><span id="touch-stick-label">MOVE</span></div>
       <div class="touch-center">
         <div class="phone-score" id="phone-score" aria-label="Score">
           <span class="phone-score-label">YOU · THEM</span>
           <strong id="phone-score-points">0 : 0</strong>
           <span id="phone-score-detail">ARCADE</span>
         </div>
-        <button class="phone-menu" id="phone-menu" type="button" aria-label="Open game menu" aria-haspopup="dialog">MENU</button>
+        <div class="phone-actions">
+          <button class="phone-menu" id="phone-menu" type="button" aria-label="Open game menu" aria-haspopup="dialog">MENU</button>
+          <button class="icon-button" id="phone-fullscreen" type="button" aria-label="Enter fullscreen" title="Full screen" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></svg></button>
+        </div>
         <p class="touch-instruction" id="touch-instruction">Move into position.<br>Hold HIT, aim, release.</p>
       </div>
       <div class="touch-hits"><button id="touch-hit" type="button" aria-label="Hold to stop and aim. Release to hit."><strong id="touch-hit-label">HIT</strong><span id="touch-hit-intent">HOLD TO AIM</span></button></div>

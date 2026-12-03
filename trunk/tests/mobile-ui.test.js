@@ -8,7 +8,7 @@ import RemoteController from '../js/RemoteController.js';
 import PhysicsWorld from '../js/PhysicsWorld.js';
 
 // Actual UI, input, game loop and rules; DOM/canvas/device APIs are small doubles.
-function harness({ width = 390, height = 844, touch = true } = {}) {
+function harness({ width = 390, height = 844, touch = true, fullscreenEnabled = false } = {}) {
   let callback, clock = 100;
   const observers = [], elements = new Map();
   const classList = () => {
@@ -35,7 +35,7 @@ function harness({ width = 390, height = 844, touch = true } = {}) {
   for (const [, id] of readFileSync(new URL('../index.html', import.meta.url), 'utf8').matchAll(/\bid="([^"]+)"/g)) elements.set(id, makeElement(id));
   const modes = ['arcade', 'match'].map(value => Object.assign(makeElement(value), { value }));
   const menuClose = makeElement('close-menu'), guideClose = makeElement('close-guide');
-  globalThis.document = Object.assign(new EventTarget(), { body: { classList: classList() }, fullscreenEnabled: false,
+  globalThis.document = Object.assign(new EventTarget(), { body: { classList: classList() }, fullscreenEnabled,
     getElementById: id => elements.get(id), querySelector: query => query === '[data-close="menu"]' ? menuClose : guideClose,
     querySelectorAll: query => query === '[id]' ? [...elements.values()] : modes });
   globalThis.window = Object.assign(new EventTarget(), { devicePixelRatio: 1, matchMedia: () => ({ matches: touch }) });
@@ -56,6 +56,50 @@ function harness({ width = 390, height = 844, touch = true } = {}) {
     }
   };
 }
+
+test('starting on a phone enters fullscreen and the match control can exit it', () => {
+  for (const touch of [true, false]) {
+    const { game, get } = harness({ touch, fullscreenEnabled: true });
+    const shell = get('game-shell');
+    const setFullscreen = element => {
+      document.fullscreenElement = element;
+      document.dispatchEvent(new Event('fullscreenchange'));
+    };
+    shell.requestFullscreen = async () => setFullscreen(shell);
+    document.exitFullscreen = async () => setFullscreen(null);
+    try {
+      get('play-button').click();
+      assert.equal(game.phase, 'serve');
+      assert.equal(document.fullscreenElement, touch ? shell : undefined);
+      if (touch) {
+        assert.equal(get('phone-fullscreen').hidden, false);
+        assert.equal(get('phone-fullscreen').getAttribute('aria-label'), 'Exit fullscreen');
+        get('restart-button').click();
+        assert.equal(document.fullscreenElement, shell);
+        get('phone-fullscreen').click();
+        assert.equal(document.fullscreenElement, null);
+        assert.equal(get('phone-fullscreen').getAttribute('aria-label'), 'Enter fullscreen');
+      }
+    } finally { game.dispose(); }
+  }
+});
+
+test('touches outside the painted stick use its center and stay captured by the move panel', () => {
+  const { game, get, pointer } = harness();
+  const area = get('touch-move');
+  area.getBoundingClientRect = () => ({ left: 0, top: 0, width: 120, height: 200 });
+  try {
+    get('play-button').click();
+    pointer('touch-move', 'pointerdown', 1, 50, 180);
+    assert.equal(area.hasPointerCapture(1), true);
+    assert.deepEqual(game.input.poll(0).aim, { x: 0, y: -1 });
+    pointer('touch-move', 'pointermove', 1, 160, 50);
+    assert.deepEqual(game.input.poll(0).aim, { x: 1, y: 0 });
+    pointer('touch-move', 'pointerup', 1);
+    assert.equal(area.hasPointerCapture(1), false);
+    assert.deepEqual(game.input.poll(0).aim, { x: 0, y: 0 });
+  } finally { game.dispose(); }
+});
 
 test('the game menu edits the player name while paused and clears it back to Pip', () => {
   const { game, get } = harness();
@@ -96,7 +140,7 @@ test('difficulty changes the live ball speed while touch movement keeps its norm
     get('resume-button').click();
     game.ball.place(0, -4, 2); game.ball.launch({ x: 0, y: 2, z: 0 });
     const player = game.players[0], start = player.x;
-    pointer('touch-stick', 'pointerdown', 2, 82, 50);
+    pointer('touch-move', 'pointerdown', 2, 82, 50);
     advance(.1);
     results.push({ ball: game.ball.y, player: player.x - start, time: game.time });
     // Apply a new speed to the ball already in flight, then restore the original.
@@ -120,17 +164,69 @@ test('phone UI serves and aims through real touch bindings, shows charge and can
   pointer('touch-hit', 'pointerup', 1); advance(.1); assert.equal(get('touch-hit').disabled, true);
   advance(.8); assert.equal(game.phase, 'rally'); assert.equal(get('touch-hit').disabled, false);
   game.ball.stop(); game.players[0].place(0, -5);
-  pointer('touch-stick', 'pointerdown', 2, 82, 50); advance(.2);
+  pointer('touch-move', 'pointerdown', 2, 82, 50); advance(.2);
   const x = game.players[0].x; assert.ok(x > .2);
   pointer('touch-hit', 'pointerdown', 3); advance(.3);
   assert.equal(game.players[0].x, x); assert.equal(get('touch-stick-label').textContent, 'AIM');
-  pointer('touch-stick', 'pointermove', 2, 50, 18); advance(.1);
+  pointer('touch-move', 'pointermove', 2, 50, 18); advance(.1);
   assert.equal(get('touch-hit-intent').textContent, 'VOLLEY');
   get('phone-menu').click();
   assert.equal(game.paused, true); assert.equal(game.input.touchActive, false); assert.equal(game.input.charge, 0);
   pointer('touch-hit', 'pointerup', 3); get('resume-button').click(); advance(.1);
   assert.equal(game.players[0].pending, null); assert.equal(game.input.preparing, false);
   game.dispose();
+});
+
+test('one joystick touch steers through serve, a missed swing, and the next point', () => {
+  for (const autoServe of [false, true]) {
+    const { game, get, advance, pointer } = harness();
+    const player = game.players[0], area = get('touch-move'), hit = get('touch-hit');
+    try {
+      game.start('arcade');
+      pointer('touch-move', 'pointerdown', 1, 50, 50);
+      pointer('touch-move', 'pointermove', 1, 9, 50);
+      pointer('touch-hit', 'pointerdown', 2);
+      advance(autoServe ? 1.15 : .15);
+      if (!autoServe) { pointer('touch-hit', 'pointerup', 2); advance(.1); }
+      assert.equal(hit.disabled, true);
+      assert.ok(area.hasPointerCapture(1), 'The serve toss must keep the joystick captured.');
+      assert.equal(hit.hasPointerCapture(2), false);
+      if (autoServe) pointer('touch-hit', 'pointerup', 2);
+      pointer('touch-move', 'pointermove', 1, 91, 50);
+      advance(.65);
+      assert.equal(game.phase, 'rally');
+      assert.ok(player.velocity.x > 4);
+
+      game.ball.place(0, 5, 2);
+      pointer('touch-hit', 'pointerdown', 3); advance(.1);
+      assert.equal(player.speed, 0);
+      pointer('touch-hit', 'pointerup', 3);
+      pointer('touch-move', 'pointermove', 1, 9, 50);
+      advance(.3);
+      assert.equal(player.pending, null);
+      assert.ok(player.velocity.x < -4);
+
+      // The sixth completed point also changes ends. The next server is AI.
+      for (let point = 0; point < 5; point++) game.score.award(0);
+      pointer('touch-hit', 'pointerdown', 4); advance(.1);
+      game.rules.netTouch(game.players[2]); advance(.1);
+      assert.equal(game.phase, 'point');
+      assert.equal(hit.hasPointerCapture(4), false);
+      assert.equal(game.input.charge, 0);
+      pointer('touch-hit', 'pointerup', 4);
+      advance(Game.POINT_BREAK);
+      assert.equal(game.phase, 'serve');
+      assert.equal(hit.disabled, true);
+      assert.equal(game.viewSign, -1);
+      assert.ok(area.hasPointerCapture(1));
+      pointer('touch-move', 'pointermove', 1, 91, 50);
+      advance(2);
+      assert.equal(game.phase, 'rally');
+      assert.ok(player.velocity.x * game.viewSign > 4);
+      pointer('touch-move', 'pointerup', 1); advance(.1);
+      assert.equal(player.speed, 0);
+    } finally { game.dispose(); }
+  }
 });
 
 test('touch HIT previews overhead and lob names while the incoming ball is still out of reach', () => {
@@ -148,7 +244,7 @@ test('touch HIT previews overhead and lob names while the incoming ball is still
       game.rules.beginServe({ id: 0, team: 0 }, 2.5, 2); game.rules.floor(-2, -end * 5);
       game.rules.hit({ id: 2, team: 1 }, { y: -end * 5 }, 'Lob');
       game.ball.place(.72, end * 2, 3); game.ball.launch({ x: 0, y: 0, z: 1.8 });
-      pointer('touch-hit', 'pointerdown', 3); pointer('touch-stick', 'pointerdown', 2, x, y); advance(charge);
+      pointer('touch-hit', 'pointerdown', 3); pointer('touch-move', 'pointerdown', 2, x, y); advance(charge);
       assert.equal(get('touch-hit-intent').textContent, expected);
       assert.equal(get('shot-charge-status').dataset.ready, 'false');
       assert.match(get('touch-hit').getAttribute('aria-label'), new RegExp(expected));
@@ -167,7 +263,7 @@ test('a quick backward touch chase previews and hits a backwall boast at either 
       game.setController(other.id, new RemoteController()); other.place(3, game.score.end(other.team) * 5);
     }
     player.place(0, end * 7.5); advance(.05);
-    pointer('touch-stick', 'pointerdown', 2, 50, 82); advance(.25);
+    pointer('touch-move', 'pointerdown', 2, 50, 82); advance(.25);
     assert.ok(player.velocity.y * end > 3);
     const before = { x: player.x, y: player.y };
     game.rules.beginServe({ id: 2, team: 1 }, -.5, 0); game.rules.floor(.5, end * 6);
@@ -178,7 +274,7 @@ test('a quick backward touch chase previews and hits a backwall boast at either 
     assert.equal(player.speed, 0); assert.deepEqual({ x: player.x, y: player.y }, before);
     pointer('touch-hit', 'pointerup', 3); advance(.04);
     assert.equal(game.lastShot.name, 'Contrapared'); assert.equal(game.lastShot.afterGlass, false);
-    pointer('touch-stick', 'pointerup', 2); game.dispose();
+    pointer('touch-move', 'pointerup', 2); game.dispose();
   }
 });
 
@@ -194,7 +290,7 @@ test('touch outward aiming previews and releases all three sidewall trajectories
       const player = game.players[0]; player.place(side * 4, end * 8);
       game.setController(1, new RemoteController()); game.players[1].place(-side * 3, end * 5); advance(.05);
       pointer('touch-hit', 'pointerdown', 3);
-      pointer('touch-stick', 'pointerdown', 2, 50 + side * game.viewSign * (type === 'neutral' ? 32 : 24), stickY); advance(.6);
+      pointer('touch-move', 'pointerdown', 2, 50 + side * game.viewSign * (type === 'neutral' ? 32 : 24), stickY); advance(.6);
       game.rules.beginServe({ id: 2, team: 1 }, -side * 2, 0); game.rules.floor(side * 2, end * 5);
       game.ball.place(side * 4.7, player.y, 1.1); game.ball.launch({ x: 0, y: 0, z: 0 });
       game.ball.advance(game.ball.position, game.ball.velocity, .3); advance(.04);
@@ -203,7 +299,7 @@ test('touch outward aiming previews and releases all three sidewall trajectories
       assert.equal(player.speed, 0);
       pointer('touch-hit', 'pointerup', 3); advance(.04);
       assert.equal(game.lastShot.name, 'Sidewall boast'); assert.equal(game.lastShot.family, type);
-      pointer('touch-stick', 'pointerup', 2);
+      pointer('touch-move', 'pointerup', 2);
     } finally { game.dispose(); }
   }
 });
@@ -223,11 +319,11 @@ test('touch releases can wait for an approaching ball instead of sending it down
       game.ball.place(start.x, start.y, start.z);
       game.ball.launch(PhysicsWorld.solve(start, { x: side * 4.4, y: player.y, z: 1 }, .75));
       pointer('touch-hit', 'pointerdown', 3);
-      pointer('touch-stick', 'pointerdown', 2, 50 + side * game.viewSign * (type === 'neutral' ? 32 : 24), stickY); advance(.6);
+      pointer('touch-move', 'pointerdown', 2, 50 + side * game.viewSign * (type === 'neutral' ? 32 : 24), stickY); advance(.6);
       assert.ok(Math.abs(game.ball.x) < 4.4);
       assert.equal(get('touch-hit-intent').textContent, 'SIDE GLASS');
       let contact = null; game.on('hit', shot => { if (shot.playerId === 0) contact = { shot, x: game.ball.x }; });
-      pointer('touch-hit', 'pointerup', 3); pointer('touch-stick', 'pointerup', 2); advance(.25);
+      pointer('touch-hit', 'pointerup', 3); pointer('touch-move', 'pointerup', 2); advance(.25);
       assert.equal(contact?.shot.name, 'Sidewall boast'); assert.equal(contact.shot.family, type);
       assert.ok(Math.abs(contact.x) >= 4.4, 'The buffered shot still contacts within 60 cm.');
     } finally { game.dispose(); }
@@ -241,7 +337,7 @@ test('rotation clears phone gestures, and returning to desktop restores the save
   for (let i = 0; i < 6; i++) game.score.award(i % 2);
   for (const player of game.players) player.place(player.lane * 2.35, game.score.end(player.team) * 7);
   advance(.1); assert.equal(game.viewSign, -1);
-  pointer('touch-stick', 'pointerdown', 2, 50, 18); pointer('touch-hit', 'pointerdown', 3); advance(.1);
+  pointer('touch-move', 'pointerdown', 2, 50, 18); pointer('touch-hit', 'pointerdown', 3); advance(.1);
   resize(844, 390); advance(.1);
   assert.ok(get('game-shell').classList.contains('phone-layout')); assert.equal(get('game-shell').classList.contains('phone-portrait'), false);
   assert.equal(game.input.touchActive, false); assert.equal(game.input.preparing, false);

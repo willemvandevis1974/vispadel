@@ -20,7 +20,7 @@ export default class UI {
       if (!paused && this.#get('menu-dialog').open) this.#get('menu-dialog').close();
     });
     settings.onChange(() => this.#syncSettings());
-    game.input.bindTouch(this.#get('touch-stick'), { hit: this.#get('touch-hit') });
+    game.input.bindTouch(this.#get('touch-stick'), { hit: this.#get('touch-hit') }, this.#get('touch-move'));
   }
   #get(id) { return this.#elements.get(id); }
   #layout() {
@@ -84,9 +84,22 @@ export default class UI {
       this.#settings.set('sound', !this.#settings.get('sound'));
       event.currentTarget.blur(); this.#focusCourt();
     });
-    this.#get('fullscreen-button').addEventListener('click', () => this.#fullscreen());
-    document.addEventListener('fullscreenchange', () => this.#get('fullscreen-button').setAttribute('aria-label', document.fullscreenElement ? 'Exit fullscreen' : 'Enter fullscreen'));
-    if (!document.fullscreenEnabled) this.#get('fullscreen-button').title = 'Full screen may be unavailable in this browser';
+    const fullscreenButton = this.#get('fullscreen-button'), phoneFullscreen = this.#get('phone-fullscreen');
+    const syncFullscreen = () => {
+      const label = document.fullscreenElement ? 'Exit fullscreen' : 'Enter fullscreen';
+      for (const button of [fullscreenButton, phoneFullscreen]) {
+        button.setAttribute('aria-label', label);
+        button.title = label;
+      }
+    };
+    for (const button of [fullscreenButton, phoneFullscreen]) button.addEventListener('click', () => this.#fullscreen());
+    document.addEventListener('fullscreenchange', syncFullscreen);
+    syncFullscreen();
+    phoneFullscreen.hidden = !document.fullscreenEnabled;
+    if (!document.fullscreenEnabled) {
+      fullscreenButton.dataset.unavailable = '';
+      fullscreenButton.title = 'Full screen may be unavailable in this browser';
+    }
   }
   #focusCourt() {
     if (this.#game.phase === 'ready' || this.#get('menu-dialog').open || this.#get('guide-dialog').open) return;
@@ -97,6 +110,7 @@ export default class UI {
     for (const id of ['menu-dialog','guide-dialog']) if (this.#get(id).open) this.#get(id).close();
     this.#switchingDialog = false; this.#returnToMenu = false;
     this.#game.start(); this.#focusCourt(); this.#update();
+    if (this.#layoutMode !== 'desktop') void this.#fullscreen({ automatic: true });
   }
   #openMenu() {
     if (this.#get('menu-dialog').open || this.#get('guide-dialog').open) return;
@@ -119,13 +133,16 @@ export default class UI {
     else { this.#game.resume(); this.#focusCourt(); }
     this.#returnToMenu = false;
   }
-  async #fullscreen() {
+  async #fullscreen({ automatic = false } = {}) {
+    if (automatic && (!document.fullscreenEnabled || document.fullscreenElement)) return;
     try {
       if (document.fullscreenElement) await document.exitFullscreen();
-      else await this.#get('game-shell').requestFullscreen();
-      this.#focusCourt();
-    } catch { this.#notice('Full screen is unavailable here. Open the game directly in a browser tab.'); }
-    finally { this.#focusCourt(); }
+      else await this.#get('game-shell').requestFullscreen({ navigationUI: 'hide' });
+    } catch {
+      if (!automatic) this.#notice('Full screen is unavailable in this browser window.');
+    } finally {
+      if (!automatic) this.#focusCourt();
+    }
   }
   #notice(message) {
     this.#text('system-message', message); this.#show('system-message', true);
@@ -214,6 +231,9 @@ export default class UI {
     const screenEnd = end * game.viewSign;
     this.#text('direction-help', serving ? `${screenEnd === -1 ? '↑/W flat · ↓/S high' : '↓/S flat · ↑/W high'}\n←/→ aim · hold for power` :
       `SPACE stops · then aim\n${screenEnd === -1 ? '↑/W attack · ↓/S defend' : '↓/S attack · ↑/W defend'}\nNeither: neutral · hold for power`);
+    const hit = this.#get('touch-hit');
+    hit.disabled = game.paused || !['serve', 'rally'].includes(game.phase) || (serving && (server.controller.kind !== 'human' || game.serveToss >= 0));
+    if (hit.disabled) game.input.cancelTouchShots();
     const charge = ChargeIndicator.state(game), status = this.#get('shot-charge-status');
     status.hidden = !charge;
     status.setAttribute('aria-label', charge?.label ?? 'Shot charge');
@@ -222,9 +242,6 @@ export default class UI {
     status.dataset.intent = charge?.type ?? 'neutral';
     status.dataset.ready = String(Boolean(charge?.ready || charge?.ruloReady));
     status.dataset.overhit = String(Boolean(charge?.overhit));
-    const hit = this.#get('touch-hit');
-    hit.disabled = game.paused || !['serve', 'rally'].includes(game.phase) || (serving && (server.controller.kind !== 'human' || game.serveToss >= 0));
-    if (hit.disabled && game.input.touchActive) game.input.reset();
     hit.style.setProperty('--shot-charge', `${(charge?.charge ?? 0) * 360}deg`);
     hit.style.setProperty('--shot-color', charge?.color ?? '#deef91');
     hit.classList.toggle('charging', Boolean(charge));

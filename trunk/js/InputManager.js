@@ -20,7 +20,8 @@ export default class InputManager {
   #canPrepare;
   #preparing = false;
   #touchPreparing = false;
-  #clearTouch = () => {};
+  #releaseStick = () => {};
+  #cancelTouchShots = () => {};
   #touchActive = () => false;
   #resetListeners = new Set();
   #view;
@@ -58,7 +59,7 @@ export default class InputManager {
     event.preventDefault();
     this.#setKey(event.code, down);
   }
-  #setKey(code, down) {
+  #setKey(code, down, cancelled = false) {
     const type = code === 'Space' || code === 'TouchHit' ? 'space' : code === 'TouchAttack' ? 'attack' :
       code === 'TouchDefense' ? 'defense' : null;
     const wasHeld = type && this.#held(type);
@@ -68,7 +69,7 @@ export default class InputManager {
     }
     if (down) this.#keys.add(code); else this.#keys.delete(code);
     if (type && wasHeld && !this.#held(type)) {
-      if (!this.#suppressed.has(type)) {
+      if (!cancelled && !this.#suppressed.has(type)) {
         // Capture direction at release, even if more key events arrive before the next frame.
         const button = type === 'space' && this.#held('defense') ? 'defense' : type;
         this.#releaseShot(button);
@@ -117,7 +118,7 @@ export default class InputManager {
     const shot = this.#released ? this.#command(this.#released, end) : null; this.#released = null;
     return { move, aim, shot, ...(planted ? { planted: true } : {}), ...(this.#touchMove ? { directMovement: true } : {}) };
   }
-  bindTouch(stick, buttons) {
+  bindTouch(stick, buttons, stickArea = stick) {
     let pointer = null;
     const bindingOptions = () => {
       const abort = new AbortController();
@@ -149,45 +150,49 @@ export default class InputManager {
       this.#virtual = { x: 0, y: 0 };
       this.#touchMove = null;
       stick.style.setProperty('--stick-x', '0px'); stick.style.setProperty('--stick-y', '0px');
-      releaseCapture(stick, previous);
+      releaseCapture(stickArea, previous);
     };
-    stick.addEventListener('pointerdown', event => {
+    stickArea.addEventListener('pointerdown', event => {
       if (!this.#enabled || pointer !== null) return;
-      event.preventDefault(); pointer = event.pointerId; capture(stick, pointer); update(event);
+      event.preventDefault(); pointer = event.pointerId; capture(stickArea, pointer); update(event);
     }, options);
-    stick.addEventListener('pointermove', event => { if (pointer !== null && event.pointerId === pointer) update(event); }, options);
-    stick.addEventListener('pointerup', event => { if (pointer !== null && event.pointerId === pointer) releaseStick(); }, options);
-    for (const type of ['pointercancel', 'lostpointercapture']) stick.addEventListener(type, event => {
+    stickArea.addEventListener('pointermove', event => { if (pointer !== null && event.pointerId === pointer) update(event); }, options);
+    stickArea.addEventListener('pointerup', event => { if (pointer !== null && event.pointerId === pointer) releaseStick(); }, options);
+    for (const type of ['pointercancel', 'lostpointercapture']) stickArea.addEventListener(type, event => {
       if (pointer !== null && event.pointerId === pointer) this.reset();
     }, options);
+    const endButton = (button, cancelled) => {
+      const { id, key } = buttonPointers.get(button);
+      buttonPointers.delete(button);
+      this.#setKey(key, false, cancelled);
+      releaseCapture(button, id);
+    };
     for (const [type, button] of Object.entries(buttons)) {
       const key = type === 'hit' ? 'TouchHit' : type === 'attack' ? 'TouchAttack' : 'TouchDefense';
       const buttonOptions = bindingOptions();
-      buttonPointers.set(button, null);
       button.addEventListener('pointerdown', event => {
-        if (!this.#enabled || button.disabled || buttonPointers.get(button) !== null) return;
-        event.preventDefault(); buttonPointers.set(button, event.pointerId); capture(button, event.pointerId); this.#setKey(key, true);
+        if (!this.#enabled || button.disabled || buttonPointers.has(button)) return;
+        event.preventDefault(); buttonPointers.set(button, { id: event.pointerId, key }); capture(button, event.pointerId); this.#setKey(key, true);
       }, buttonOptions);
       button.addEventListener('pointerup', event => {
-        if (buttonPointers.get(button) === null || event.pointerId !== buttonPointers.get(button)) return;
-        buttonPointers.set(button, null);
-        if (button.disabled) this.reset(); else this.#setKey(key, false);
-        releaseCapture(button, event.pointerId);
+        if (event.pointerId === buttonPointers.get(button)?.id) endButton(button, button.disabled);
       }, buttonOptions);
       for (const eventType of ['pointercancel', 'lostpointercapture']) button.addEventListener(eventType, event => {
-        if (buttonPointers.get(button) !== null && event.pointerId === buttonPointers.get(button)) this.reset();
+        if (event.pointerId === buttonPointers.get(button)?.id) endButton(button, true);
       }, buttonOptions);
     }
-    this.#touchActive = () => pointer !== null || [...buttonPointers.values()].some(id => id !== null);
-    this.#clearTouch = () => {
-      releaseStick();
-      for (const [button, id] of buttonPointers) { buttonPointers.set(button, null); releaseCapture(button, id); }
+    this.#touchActive = () => pointer !== null || buttonPointers.size > 0;
+    this.#releaseStick = releaseStick;
+    this.#cancelTouchShots = () => {
+      for (const button of buttonPointers.keys()) endButton(button, true);
     };
   }
-  reset() {
+  cancelTouchShots() { this.#cancelTouchShots(); }
+  reset({ preserveStick = false } = {}) {
     this.#keys.clear(); this.#released = null; this.#charges = { space: 0, attack: 0, defense: 0 };
-    this.#suppressed.clear(); this.#virtual = { x: 0, y: 0 }; this.#preparing = false; this.#touchPreparing = false;
-    this.#clearTouch();
+    this.#suppressed.clear(); this.#preparing = false; this.#touchPreparing = false;
+    if (!preserveStick) this.#releaseStick();
+    this.cancelTouchShots();
     for (const listener of this.#resetListeners) listener();
   }
   dispose() { this.reset(); this.#abort.abort(); this.#resetListeners.clear(); }

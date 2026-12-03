@@ -160,7 +160,7 @@ export default class Game {
     // Keep the completed point's view until the players actually change ends.
     const end = ['point', 'finished'].includes(this.#phase) ? Math.sign(player.y) : this.#score.end(player.team);
     if (!this.#view.update(this.keepTeamNear, end)) return;
-    this.#input.reset();
+    this.#input.reset({ preserveStick: true });
     for (const local of this.#players) if (local.controller.kind === 'gamepad') {
       local.cancelShot(); local.controller.reset();
     }

@@ -28,6 +28,7 @@ export default class KeyboardController extends PlayerController {
     if (!this.#preparing) this.#approach = null;
     return command;
   }
-  reset() { this.#input.reset(); }
+  // Player placement clears shots while a held joystick stays live for the next point.
+  reset() { this.#input.reset({ preserveStick: true }); }
   dispose() { this.#unsubscribe(); }
 }
