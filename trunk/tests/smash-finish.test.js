@@ -69,18 +69,19 @@ test('the wider finish window produces real exits from imperfect contacts farthe
   }
 });
 
-test('Easy gives controlled players an extra metre and a broader randomized overhead window', () => {
+test('AI quality leaves finish distance unchanged while Easy broadens the controlled overhead window', () => {
   const ball = new Ball(); ball.place(.72, -3, 3);
   for (const kind of ['human', 'gamepad', 'remote', 'ai']) for (let i = 0; i < 30; i++) {
     ball.launch({ x: 0, y: 0, z: 0 });
     const player = { id: 0, controller: { kind } };
     const normal = ShotSelector.shotTuning(player, ball, 23, 'medium');
     const hard = ShotSelector.shotTuning(player, ball, 23, 'hard');
-    assert.ok(Math.abs(normal.finish.netDistance - hard.finish.netDistance - (kind === 'ai' ? 0 : 1)) < 1e-12);
-    assert.deepEqual({ ...normal.finish, netDistance: hard.finish.netDistance }, hard.finish);
+    const baseDistance = ShotSelector.shotTuning({ ...player, controller: { kind: 'ai' } }, ball, 23, 'hard').finish.netDistance;
+    assert.ok(Math.abs(hard.finish.netDistance - baseDistance - (kind === 'ai' ? 0 : 1)) < 1e-12);
+    assert.deepEqual(normal.finish, hard.finish);
     const easy = ShotSelector.shotTuning(player, ball, 23, 'easy');
     assert.equal(normal.finish.netDistance, easy.finish.netDistance);
-    assert.ok(Math.abs(easy.finish.netDistance - hard.finish.netDistance - (kind === 'ai' ? 0 : 1)) < 1e-12);
+    assert.equal(easy.finish.netDistance, hard.finish.netDistance);
     if (kind === 'ai') assert.deepEqual(easy, normal);
     else {
       assert.ok(Math.abs(normal.finish.contactHeight - easy.finish.contactHeight - .3) < 1e-12);
@@ -125,16 +126,16 @@ test('Easy buffers a premature overhead only when a viable contact is coming wit
   assert.equal(selector.shouldWaitForFinish(player, ball, rules, { ...pending, age: .12, life: .22 }, -1, 'easy'), false);
 });
 
-test('Medium and Easy produce real por cuatro exits from the expanded distance at both ends', () => {
+test('all AI quality levels produce real por cuatro exits from the same expanded distance at both ends', () => {
   for (const end of [-1, 1]) {
     const context = { end, depth: 3, height: 3, charge: .9, distance: .95 };
-    for (const difficulty of ['medium', 'easy']) {
+    for (const difficulty of ['easy', 'medium', 'hard']) {
       const flight = smash({ ...context, difficulty });
       assert.equal(flight.shot.finish, 'Por cuatro'); flight.advance();
       assert.deepEqual(flight.events.map(event => event.type), ['bounce']);
       assert.match(flight.rules.result?.reason ?? '', /^Por cuatro/);
+      assert.equal(smash({ ...context, depth: 3.5, difficulty }).shot.finish, undefined);
     }
-    assert.equal(smash({ ...context, difficulty: 'hard' }).shot.finish, undefined);
   }
 });
 
@@ -178,7 +179,7 @@ test('a planned smash finish can still be returned after its bounce before leavi
 test('leaving the enclosure before a legal bounce remains a loss, even after a smash', () => {
   for (const exit of [{ axis: 'x', height: 3 }, { axis: 'y', height: 4 }]) {
     const flight = smash();
-    assert.deepEqual(flight.rules.out(exit), { type: 'point', winner: 1, reason: 'Ball out before a bounce' });
+    assert.deepEqual(flight.rules.out(exit), { type: 'point', winner: 1, reason: 'Ball out before a bounce', exit });
   }
 });
 

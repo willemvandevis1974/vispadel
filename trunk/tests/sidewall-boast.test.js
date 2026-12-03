@@ -104,7 +104,7 @@ test('insufficient power physically hits the net or dies on our side, without as
     for (const type of ['attack', 'neutral', 'defense']) {
       const tap = play(fixture(end, side, type, .05));
       assert.equal(tap.events[0].type, 'glass');
-      assert.equal(tap.rules.result?.winner, 1); assert.equal(tap.rules.result?.reason, 'Ball bounced on your own side');
+      assert.equal(tap.rules.result?.winner, 1); assert.equal(tap.rules.result?.reason, RallyRules.OWN_SIDE_BOUNCE);
       assert.ok(tap.events.find(event => event.type === 'bounce').y * end > 0);
     }
   }

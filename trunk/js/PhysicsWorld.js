@@ -49,24 +49,40 @@ export default class PhysicsWorld {
     }
     return rebound;
   }
-  step(ball, rules, dt) {
+  step(ball, rules, dt, outside = false) {
     // Speed changes only the ball's clock. Keep small collision steps even at 2x.
     const speed = ball.speed ?? 1;
     const steps = Math.max(1, Math.ceil(dt * speed * 120 - 1e-9));
-    for (let i = 0; i < steps; i++) this.#step(ball, rules, dt * speed / steps, dt / steps);
+    const elapsed = dt / steps, flight = elapsed * speed;
+    // The point break passes null rules to continue the ball's motion silently.
+    for (let i = 0; i < steps && !rules?.result; i++) {
+      if (outside) this.#stepOutside(ball, flight, elapsed);
+      else outside = this.#step(ball, rules, flight, elapsed);
+    }
+    return outside;
+  }
+  #stepOutside(ball, dt, elapsed) {
+    if (ball.z <= Court.BALL_RADIUS) return;
+    const { position, velocity } = PhysicsWorld.trajectory(ball.position, ball.velocity, dt, ball.spin);
+    position.z = Math.max(Court.BALL_RADIUS, position.z);
+    ball.advance(position, velocity, elapsed, dt);
   }
   #step(ball, rules, dt, elapsed) {
-    if (!ball.active || rules.result) return;
+    if (rules && !ball.active) return false;
     const old = ball.position;
     const next = PhysicsWorld.trajectory(old, ball.velocity, dt, ball.spin);
     let p = next.position, v = next.velocity;
+    let outside = false;
     // Each game tick is 1/120 s. Interpolate the crossing height, never use an end-of-tick height.
     if ((old.y < 0 && p.y >= 0) || (old.y > 0 && p.y <= 0)) {
       const t = -old.y / (p.y - old.y), z = old.z + (p.z - old.z) * t;
       const x = old.x + (p.x - old.x) * t;
       if (Math.abs(x) <= 5 && z <= this.#court.netHeight(x) + Court.BALL_RADIUS) {
-        rules.net();
-        this.#onEvent('net', { x, y: 0, z });
+        const contact = { x, y: 0, z };
+        if (rules) {
+          rules.net(contact);
+          this.#onEvent('net', contact);
+        }
         if (z > this.#court.netHeight(x) - 0.035) {
           // A tape clip may still fall into the correct service box: defer a let ruling.
           v.x *= 0.68; v.y *= 0.68; v.z = Math.max(0.35, v.z * 0.35);
@@ -78,32 +94,44 @@ export default class PhysicsWorld {
     if (p.z <= Court.BALL_RADIUS && v.z < 0) {
       const t = (old.z - Court.BALL_RADIUS) / (old.z - p.z);
       const x = old.x + (p.x - old.x) * t, y = old.y + (p.y - old.y) * t;
-      rules.floor(x, y);
+      rules?.floor(x, y);
       p.z = Court.BALL_RADIUS + (Court.BALL_RADIUS - p.z) * 0.72;
       v = PhysicsWorld.floorRebound(v, ball.spin);
-      this.#onEvent('bounce', { x, y, z: Court.BALL_RADIUS });
+      if (rules) this.#onEvent('bounce', { x, y, z: Court.BALL_RADIUS });
       ball.collide(p, v, true);
     }
     for (const axis of ['x', 'y']) {
       const limit = axis === 'x' ? 5 : 10;
       if (Math.abs(p[axis]) + Court.BALL_RADIUS < limit) continue;
       const wall = this.#court.wallAt(axis, p.y, p.z);
-      if (p.z > wall.height) { rules.out({ axis, height: wall.height }); break; }
-      rules.wall(p.x, p.y, wall.material);
       const sign = Math.sign(p[axis]);
+      const boundary = sign * (limit - Court.BALL_RADIUS);
+      const fraction = MathUtils.clamp((boundary - old[axis]) / (p[axis] - old[axis]) || 0, 0, 1);
+      const position = { x: MathUtils.lerp(old.x, p.x, fraction), y: MathUtils.lerp(old.y, p.y, fraction),
+        z: MathUtils.lerp(old.z, p.z, fraction), [axis]: sign * limit };
+      if (p.z > wall.height) {
+        rules?.out({ axis, height: wall.height }, position);
+        outside = true;
+        break;
+      }
+      rules?.wall(p.x, p.y, wall.material, { position, axis, ...wall });
       p[axis] = sign * (2 * (limit - Court.BALL_RADIUS) - Math.abs(p[axis]));
       v[axis] = -sign * Math.abs(v[axis]) * (wall.material === 'glass' ? PhysicsWorld.GLASS_RESTITUTION : 0.53);
       v.z *= wall.material === 'glass' ? PhysicsWorld.GLASS_VERTICAL_RESTITUTION : 0.75;
-      const deflected = wall.material === 'fence' && this.#fence.apply(v, axis);
-      this.#onEvent(wall.material, { ...p, axis, deflected });
+      if (rules) {
+        const deflected = wall.material === 'fence' && this.#fence.apply(v, axis);
+        ball.recordRebound(wall.material, axis, deflected);
+        this.#onEvent(wall.material, { ...p, axis, deflected });
+      }
     }
     ball.advance(p, v, elapsed, dt);
-    if (rules.result) ball.stop();
+    if (rules?.result) ball.stop();
+    return outside;
   }
   predict(ball, end, maxTime = 3.4, initialBounces = 0) {
     // A detached simulation includes the same drag, floor, net and wall rebounds as actual play.
     let p = ball.position, v = ball.velocity, bounces = initialBounces;
-    let backGlassContacts = 0, backGlassTime = 0, fenceContacts = 0;
+    let backGlassContacts = 0, backGlassTime = 0, fenceContacts = 0, wallBeforeLanding = false;
     let lift = ball.spin.lift ?? 0;
     const samples = [];
     const speed = ball.speed ?? 1;
@@ -120,6 +148,7 @@ export default class PhysicsWorld {
         if (Math.abs(p[axis]) >= limit - Court.BALL_RADIUS) {
           const wall = this.#court.wallAt(axis, p.y, p.z);
           if (p.z > wall.height) return samples;
+          if (bounces === 0 && (p.y * end > 0 || wall.material === 'fence')) wallBeforeLanding = true;
           if (wall.material === 'glass' && axis === 'y' && bounces === 1 && p.y * end > 0) {
             backGlassContacts++; backGlassTime = time;
           }
@@ -132,7 +161,7 @@ export default class PhysicsWorld {
       if (previous.y * p.y < 0 && p.z < this.#court.netHeight(p.x)) { v.y *= -0.12; p.y = Math.sign(previous.y) * 0.06; }
       // Prediction uses the ordinary mesh rebound; kicks are sampled only on actual contact.
       if (p.y * end > 0.3) samples.push({ ...p, time: time / speed, bounces, backGlassContacts,
-        backGlassTime: backGlassTime / speed, fenceContacts });
+        backGlassTime: backGlassTime / speed, fenceContacts, wallBeforeLanding });
     }
     return samples;
   }

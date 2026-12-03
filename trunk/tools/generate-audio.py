@@ -40,15 +40,23 @@ def encode(name, samples):
 def make(name, duration, kind):
     result = []
     noise = 0
+    water_noise = 0
+    mesh_noise = 0
     bubbles = [(rng.uniform(0, duration), rng.uniform(180, 650), rng.uniform(.035, .15)) for _ in range(int(duration * 2.8))]
     for i in range(int(rate * duration)):
         t = i / rate
         noise += .08 * (rng.uniform(-1, 1) - noise)
         if kind == 'ocean':
-            value = noise * .14 + math.sin(t * math.tau * 53) * .008
+            # A soft wash with rounded bubbles that sit inside the water sound.
+            water_noise += .06 * (noise - water_noise)
+            value = water_noise * .19
             for start, pitch, decay in bubbles:
-                age = (t-start) % duration
-                if age < .6: value += .025 * math.sin(math.tau * (pitch*age + 350*age*age)) * math.exp(-age/decay)
+                age = (t - start) % duration
+                if age < .6:
+                    envelope = (1 - math.exp(-age / .035)) * math.exp(-age / decay)
+                    phase = pitch * .55 * age + 80 * age * age
+                    value += .016 * math.sin(math.tau * phase) * envelope
+            value *= min(1, t / .03)
         else:
             env = math.exp(-t / (.075 if kind != 'point' else .38))
             if kind == 'racket': value = (math.sin(math.tau*(145*t+50*t*t))*.52 + noise*.7)*env
@@ -68,6 +76,13 @@ def make(name, duration, kind):
                 value = math.tanh(impact*1.7)*.82
             elif kind == 'bounce': value = (math.sin(math.tau*(110*t-30*t*t))*.42 + noise*.14)*env
             elif kind == 'glass': value = (math.sin(t*math.tau*380)*.18 + math.sin(t*math.tau*610)*.12 + noise*.20)*math.exp(-t/.15)
+            elif kind == 'net':
+                # A quick sweep of filtered noise as the mesh flexes and settles.
+                brightness = .14 + .26 * math.exp(-t/.045)
+                mesh_noise += brightness * (rng.uniform(-1, 1) - mesh_noise)
+                water_noise += .07 * (mesh_noise - water_noise)
+                envelope = (1 - math.exp(-t/.012)) * math.exp(-t/.055)
+                value = 1.5 * (mesh_noise - water_noise) * envelope
             elif kind == 'fence':
                 # Inharmonic wire/steel modes and delayed rattles, audible through the water filter.
                 value = sum(math.sin(math.tau*freq*t)*gain*math.exp(-t/decay)
@@ -85,6 +100,6 @@ def make(name, duration, kind):
         result.extend([value*fade, value*fade*(.98+.02*math.sin(t*.8))])
     encode(name, result)
 
-for name, duration in [('ocean', 16), ('racket', .45), ('bounce', .4), ('glass', .6), ('bubble', .55), ('point', 1.25), ('fence', .85), ('boast', .22), ('smash', .3)]:
+for name, duration in [('ocean', 16), ('racket', .45), ('bounce', .4), ('glass', .6), ('bubble', .55), ('point', 1.25), ('fence', .85), ('boast', .22), ('smash', .3), ('net', .23)]:
     if len(sys.argv) < 3 or sys.argv[2] == name:
         make(name, duration, name)

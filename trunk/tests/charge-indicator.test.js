@@ -136,17 +136,17 @@ test('qualifying finish opportunities show a distinct por tres/cuatro indicator 
   }
 });
 
-test('the finish indicator follows the expanded Medium and Easy distance and updates immediately with difficulty', () => {
-  for (const end of [-1, 1]) for (const depth of [2.6, 3]) {
+test('the finish indicator and shot keep the same net distance when AI quality changes', () => {
+  for (const end of [-1, 1]) for (const depth of [2.6, 3, 3.5]) {
     const { game, input, player, key } = charging(end, 'attack', .9);
     player.place(0, end * depth); game.ball.place(.95, player.y, 3);
     game.ball.launch({ x: 0, y: 0, z: 0 }); game.ball.advance(game.ball.position, game.ball.velocity, .3);
     key('keydown', 'Space'); key('keydown', end < 0 ? 'KeyW' : 'KeyS'); input.poll(.9, end);
     for (const difficulty of ['easy', 'medium', 'hard', 'easy']) {
-      game.settings.set('aiDifficulty', difficulty);
+      game.settings.set('difficulty', difficulty);
       const indicator = ChargeIndicator.state(game);
       const shot = new ShotSelector().choose(player, game.ball, game.rules, input.preview(end), end, 'balanced', { difficulty });
-      assert.equal(indicator.finishReady, difficulty !== 'hard');
+      assert.equal(indicator.finishReady, depth <= 3);
       assert.equal(Boolean(shot.finish), indicator.finishReady);
     }
     input.dispose();
@@ -160,13 +160,13 @@ test('Easy readiness and the actual contact limit agree above the old height cei
   key('keydown', 'Space'); key('keydown', 'KeyW'); input.poll(.9, -1);
   const command = input.preview(-1);
   for (const difficulty of ['easy', 'medium', 'hard']) {
-    game.settings.set('aiDifficulty', difficulty);
+    game.settings.set('difficulty', difficulty);
     assert.equal(ChargeIndicator.state(game).finishReady, difficulty === 'easy');
     assert.equal(ChargeIndicator.state(game).ready, difficulty === 'easy');
     const ceiling = ShotSelector.contactHeightLimit(player, game.ball, game.rules, command, -1, 23, difficulty);
     assert.equal(game.ball.z <= ceiling, difficulty === 'easy');
   }
-  game.settings.set('aiDifficulty', 'easy'); game.ball.place(.95, -2.7, 4.2);
+  game.settings.set('difficulty', 'easy'); game.ball.place(.95, -2.7, 4.2);
   assert.equal(ChargeIndicator.state(game).finishReady, false); input.dispose();
 });
 

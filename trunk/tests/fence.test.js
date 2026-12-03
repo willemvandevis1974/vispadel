@@ -47,3 +47,18 @@ test('glass stays predictable and fence serves remain faults whether the mesh ki
   new PhysicsWorld(court,()=>{},()=>{throw Error('Glass must not use fence randomness.');}).step(ball,rules,1/120);
   assert.ok(ball.velocity.x>0);assert.equal(rules.result,null);
 });
+
+test('surface history uses elapsed player time, survives later glass, and resets at the next stroke',()=>{
+  const ball=new Ball();ball.place(4.94,-3,1);ball.launch({x:12,y:0,z:0});ball.speed=2;
+  const rules={result:null,wall(){},floor(){},net(){},out(){}};
+  new PhysicsWorld(new Court(),()=>{},()=>.1).step(ball,rules,1/120);
+  assert.equal(ball.fenceContacts,1);assert.equal(ball.fenceRebound.deflected,true);
+  assert.ok(ball.fenceRebound.age>0&&ball.fenceRebound.age<=1/120);
+  const id=ball.shotId;
+  ball.recordRebound('glass','y');ball.advance(ball.position,ball.velocity,.2);
+  assert.equal(ball.rebound.material,'glass');assert.equal(ball.fenceRebound.material,'fence');
+  assert.ok(ball.fenceRebound.age>=.2);assert.equal(ball.shotId,id);
+  ball.launch(ball.velocity);assert.equal(ball.fenceRebound,null);assert.equal(ball.rebound,null);
+  assert.equal(ball.glassContacts,0);assert.equal(ball.fenceContacts,0);
+  ball.recordRebound('fence','x',true);ball.place(0,0,1);assert.equal(ball.fenceRebound,null);
+});

@@ -55,3 +55,30 @@ test('bounces do not restart reaction and each new racket contact starts a fresh
   ball.advance(ball.position, ball.velocity, .4);
   assert.ok(ai.sample(context, .01).move.x < 0);
 });
+
+test('only an unexpected mesh kick starts a brief new read, with a shorter adjustment on Hard', () => {
+  const delays = {};
+  for (const difficulty of ['easy', 'medium', 'hard']) {
+    const ai = new AIController(71), ball = new Ball();
+    const player = { id: 2, team: 1, lane: -1, x: 2.35, y: 3.6, velocity: { x: 0, y: 0 } };
+    ball.place(0, -2, 1); ball.launch({ x: 4, y: 8, z: 2 });
+    const context = { player, ball, difficulty, phase: 'rally', end: 1, chaser: 2,
+      intercept: { x: 4.2, y: 2.5, z: 1 }, rules: { lastTeam: 0, service: false } };
+    ai.sample(context, .005); ball.advance(ball.position, ball.velocity, .8);
+    ai.sample(context, .005);
+    ball.recordRebound('fence', 'x', false); ai.sample(context, .005);
+    assert.equal(ai.readingRebound, false, 'An anticipated mesh bounce does not require a second reaction.');
+    ball.recordRebound('fence', 'x', true); context.intercept.x = -4;
+    let delay = 0;
+    do {
+      assert.equal(ai.sample(context, .005).shot, null);
+      if (!ai.readingRebound) break;
+      assert.ok(ai.sample(context, .005).move.x > 0, 'Continue toward the previous stance while reading the kick.');
+      ball.advance(ball.position, ball.velocity, .005); delay += .005;
+    } while (delay < .3);
+    assert.ok(delay > 0 && delay < .25);
+    assert.ok(ai.sample(context, .005).move.x < 0, 'The adjusted plan becomes available after the read.');
+    delays[difficulty] = delay;
+  }
+  assert.ok(delays.easy > delays.medium && delays.medium > delays.hard, JSON.stringify(delays));
+});

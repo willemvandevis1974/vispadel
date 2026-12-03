@@ -26,8 +26,10 @@ test('fast rushed contacts force weaker defensive returns while a prepared racke
     const gentle = contact({ end, pace: 5, age: .9, speed: 0 });
     assert.ok(rushed.value() > prepared.value() + .5);
     assert.ok(prepared.value() < .3 && gentle.value() === 0);
-    const choose = fixture => new ShotSelector(71).choose(fixture.player, fixture.ball,
-      { lastTeam: 0, bounces: 0, wallRebound: false }, { type: 'attack', charge: .65, aim: { x: 0, y: -end * .3 } }, end);
+    // This checks the successful weak-reply branch. Physical net/out failures
+    // across seeds and levels are measured separately in return-errors.test.js.
+    const choose = fixture => Array.from({ length: 20 }, (_, seed) => new ShotSelector(seed + 1).choose(fixture.player, fixture.ball,
+      { lastTeam: 0, bounces: 0, wallRebound: false }, { type: 'attack', charge: .65, aim: { x: 0, y: -end * .3 } }, end)).find(shot => !shot.contactError);
     const normal = choose(gentle), defended = choose(rushed);
     assert.equal(normal.family, 'attack');
     assert.equal(defended.family, 'defense');
@@ -70,7 +72,7 @@ test('higher difficulties handle more pressure but still produce defensive repli
   assert.ok(values[2] > AIShotPressure.BLOCK_PRESSURE);
 });
 
-test('rushed high-speed reaches miss more often than comfortable slow contacts, without rerolling every frame', () => {
+test('rushed high-speed reaches attempt a swing but mishit more often than comfortable slow contacts', () => {
   const misses = { slow: 0, fast: 0 };
   for (let seed = 1; seed <= 240; seed++) for (const pace of ['slow', 'fast']) {
     const ai = new AIController(seed * 7919), ball = new Ball();
@@ -80,10 +82,12 @@ test('rushed high-speed reaches miss more often than comfortable slow contacts, 
     const context = { player, ball, end: 1, phase: 'rally', difficulty: 'easy', chaser: 2,
       rules: { lastTeam: 0, service: false }, intercept: ball.position };
     const command = ai.sample(context, 1 / 120);
-    if (!command.shot) {
-      misses[pace]++;
-      for (let i = 0; i < 10; i++) assert.equal(ai.sample(context, 1 / 120).shot, null);
-    }
+    assert.ok(command.shot, 'A reachable ball must receive an attempted return.');
+    player.controller = ai;
+    const shot = new ShotSelector().choose(player, ball, context.rules, { ...command.shot, aim: command.aim }, 1);
+    if (shot.contactError) misses[pace]++;
+    const replay = new ShotSelector().choose(player, ball, context.rules, { ...command.shot, aim: command.aim }, 1);
+    assert.deepEqual(replay, shot, 'Re-evaluating the same stroke cannot reroll its contact error.');
   }
   assert.ok(misses.fast > misses.slow + 35, JSON.stringify(misses));
   assert.ok(misses.slow < 40 && misses.fast < 160, JSON.stringify(misses));

@@ -14,6 +14,7 @@
     <div id="safe-area-probe" aria-hidden="true"></div>
     <canvas id="court" aria-label="Underwater padel court. You are the orange fish with the lime ring. Move with WASD or arrows. Press Space to stop, then aim toward the net to attack, away to defend, or neither for neutral. Release Space to swing."></canvas>
     <div id="shot-charge-status" class="visually-hidden" role="progressbar" aria-label="Shot charge" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden></div>
+    <div id="rally-status" class="visually-hidden" role="status" aria-atomic="true"></div>
     <div class="grain" aria-hidden="true"></div>
 
     <header class="topbar">
@@ -39,8 +40,6 @@
       </div>
     </aside>
 
-    <div class="point-toast" id="point-toast" role="status" aria-live="polite" aria-atomic="true" hidden><small id="point-kicker">THE CALL</small><h2 id="point-title"></h2><p id="point-detail"></p><p id="point-score"></p></div>
-
     <aside class="game-tools" id="game-tools" aria-label="Game tools">
       <nav class="top-actions" aria-label="Game controls">
         <button class="icon-button" id="sound-button" aria-label="Mute sound" title="Toggle sound" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="m11 5-5 4H3v6h3l5 4V5Z"/><path class="sound-waves" d="M15 8c3 2 3 6 0 8m3-11c5 4 5 10 0 14"/><path class="sound-off" d="m15 9 6 6m0-6-6 6"/></svg></button>
@@ -62,8 +61,8 @@
         <label><input type="radio" name="mode" value="arcade" checked><span><b>Arcade</b><small>First to 11 points</small></span></label>
         <label><input type="radio" name="mode" value="match"><span><b>Match</b><small>Best of three sets</small></span></label>
       </fieldset>
-      <div class="assistance-row"><label for="welcome-assistance">A little help?</label><select id="welcome-assistance" aria-label="Shot assistance"><option value="balanced" selected>Balanced assistance</option><option value="precise">Precise · no aim assist</option></select></div>
-      <div class="assistance-row side-choice"><label for="welcome-side">Your side</label><select id="welcome-side" aria-label="Your playing side"><option value="right">Right · facing the net</option><option value="left">Left · facing the net</option></select></div>
+      <div class="welcome-setting-row"><label for="welcome-difficulty">Difficulty</label><select id="welcome-difficulty"><option value="easy" selected>Easy</option><option value="medium">Medium</option><option value="hard">Hard</option><option value="extreme">Extreme</option></select></div>
+      <div class="welcome-setting-row side-choice"><label for="welcome-side">Your side</label><select id="welcome-side" aria-label="Your playing side"><option value="right">Right · facing the net</option><option value="left">Left · facing the net</option></select></div>
       <button id="play-button" class="primary-button">Enter the court <span class="play-symbol" aria-hidden="true">▶</span></button>
       <button id="welcome-guide" class="text-button">First time? Learn the strokes <span aria-hidden="true">?</span></button>
       </div>
@@ -96,14 +95,10 @@
       <div class="dialog-heading"><span class="eyebrow">TAKE A BREATHER</span><button class="close-button" data-close="menu" aria-label="Close menu">×</button></div>
       <h2 id="menu-title">At your own tide.</h2>
       <p class="dialog-intro">Your game is paused. The fish can wait.</p>
-      <label class="setting-label" for="menu-assistance">SHOT ASSISTANCE</label><select id="menu-assistance"><option value="balanced" selected>Balanced</option><option value="precise">Precise</option></select>
-      <p id="assistance-description" class="setting-description"></p>
-      <label class="setting-label" for="ai-difficulty">AI DIFFICULTY</label><select id="ai-difficulty"><option value="easy" selected>Easy</option><option value="medium">Medium</option><option value="hard">Hard</option></select>
-      <p id="ai-difficulty-description" class="setting-description">More short lobs and loose returns, with wider placement errors. Applies immediately to all AI fish.</p>
-      <div class="volume-setting"><label for="ball-speed">BALL SPEED <output id="ball-speed-value" for="ball-speed">1.00×</output></label><input id="ball-speed" type="range" min="75" max="200" step="5" value="100" aria-describedby="ball-speed-description"></div>
-      <p id="ball-speed-description" class="setting-description">0.75×–2.00×. 1.00× is the original pace. Faster balls leave less time to recover; player speed stays the same. Applies immediately to all shots and serves, and is saved.</p>
-      <label class="setting-label" for="body-hits">BODY-HIT FAULTS</label><select id="body-hits"><option value="on">On · body hits lose the point</option><option value="off" selected>Off · ball passes through fish</option></select>
-      <p class="setting-description">Off by default: the ball passes through every fish. Turn on to make body hits lose the point. Applies immediately and is saved.</p>
+      <label class="setting-label" for="menu-player-name">YOUR NAME</label>
+      <input id="menu-player-name" type="text" placeholder="Pip" autocomplete="off" autocapitalize="words" spellcheck="false">
+      <label class="setting-label" for="menu-difficulty">DIFFICULTY</label><select id="menu-difficulty" aria-describedby="difficulty-description"><option value="easy" selected>Easy</option><option value="medium">Medium</option><option value="hard">Hard</option><option value="extreme">Extreme</option></select>
+      <p id="difficulty-description" class="setting-description"></p>
       <label class="setting-label" for="court-view">COURT VIEW</label><select id="court-view"><option value="ends">Follow changes of ends</option><option value="near">Keep my team near</option></select>
       <p class="setting-description" id="court-view-description">Keep your team on the close side of the screen, with movement and aiming following the view.</p>
       <label class="setting-label" for="menu-sound">SOUND</label><select id="menu-sound"><option value="on">On</option><option value="off">Muted</option></select>
@@ -112,7 +107,7 @@
       <label class="setting-label" for="menu-side">YOUR SIDE · NEXT GAME</label><select id="menu-side"><option value="right">Right · facing the net</option><option value="left">Left · facing the net</option></select>
       <button id="resume-button" class="primary-button">Back to the court <span class="play-symbol">▶</span></button>
       <div class="menu-secondary"><button id="restart-button" class="text-button">Start new game</button><button id="menu-guide" class="text-button">Rules & strokes <span>?</span></button></div>
-      <p class="menu-footnote">Assistance, AI difficulty, ball speed, body-hit faults, sound, and court view apply immediately. Your playing side applies next game.</p>
+      <p class="menu-footnote">Difficulty, sound, and court view apply immediately. Your playing side applies next game.</p>
     </dialog>
 
     <dialog id="guide-dialog" class="guide-dialog" aria-labelledby="guide-title">

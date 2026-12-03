@@ -377,18 +377,18 @@ a {
   outline:2px solid var(--lime);
   outline-offset:3px
 }
-.assistance-row {
+.welcome-setting-row {
   display:flex;
   align-items:center;
   justify-content:space-between;
   margin:16px 0 18px;
   gap:8px
 }
-.assistance-row>label {
+.welcome-setting-row>label {
   font-size:12px;
   color:#b4cbbc
 }
-.assistance-row select {
+.welcome-setting-row select {
   width:auto;
   max-width:230px;
   border:0;
@@ -577,49 +577,6 @@ kbd {
   width:1px;
   background:var(--line)
 }
-.point-toast {
-  position:absolute;
-  z-index:3;
-  left:var(--court-center-x,50%);
-  top:var(--court-center-y,50%);
-  transform:translate(-50%,-50%);
-  text-align:center;
-  pointer-events:none;
-  background:#073b459e;
-  backdrop-filter:blur(14px);
-  border:1px solid #bce2bf2b;
-  padding:16px 22px;
-  border-radius:8px;
-  width:var(--point-toast-width, min(360px,calc(100% - 24px)));
-  max-width:calc(100% - 24px)
-}
-.point-toast small {
-  font-size:8px;
-  letter-spacing:2px;
-  color:var(--lime)
-}
-.point-toast h2 {
-  font-family:var(--display);
-  font-size:26px;
-  font-weight:400;
-  letter-spacing:-.5px;
-  margin:6px 0 8px
-}
-.point-toast p {
-  color:#b3cbbb;
-  font-size:12px;
-  margin:0;
-  line-height:1.6
-}
-.point-toast.loss small {
-  color:#eeb494
-}
-.point-toast #point-score {
-  margin-top:10px;
-  color:var(--cream);
-  font-size:11px;
-  font-variant-numeric:tabular-nums
-}
 .play-hint {
   position:absolute;
   left:50%;
@@ -749,13 +706,23 @@ kbd {
   letter-spacing:1.5px;
   margin:20px 0 9px
 }
-select {
-  appearance:none;
+select,#menu-player-name {
   width:100%;
   border:1px solid #a5cbb642;
   border-radius:4px;
   background-color:#073b44;
   color:var(--cream);
+}
+#menu-player-name {
+  padding:9px 12px;
+  font-size:16px;
+  cursor:text;
+}
+#menu-player-name::placeholder {
+  color:#91b7a7;
+}
+select {
+  appearance:none;
   padding:11px 30px 11px 12px;
   font-size:13px;
   background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='m1 1 5 5 5-5' fill='none' stroke='%23bdd6bf' stroke-width='1.5'/%3E%3C/svg%3E");
@@ -1039,7 +1006,7 @@ select option {
   .mode-picker label>span {
     padding:9px 12px
   }
-  .assistance-row {
+  .welcome-setting-row {
     margin:10px 0
   }
   .welcome .primary-button {
@@ -1273,12 +1240,6 @@ select option {
   .guide-dialog h2 {
     font-size:29px
   }
-  .point-toast {
-    padding:14px 18px
-  }
-  .point-toast h2 {
-    font-size:23px
-  }
   .shot-feedback {
     top:190px
   }
@@ -1360,10 +1321,10 @@ select option {
     font-size:8px;
     margin-top:3px
   }
-  .assistance-row {
+  .welcome-setting-row {
     margin:7px 0
   }
-  .assistance-row select {
+  .welcome-setting-row select {
     font-size:10px
   }
   .welcome .primary-button {
@@ -1413,12 +1374,6 @@ select option {
     height:55px;
     font-size:8px
   }
-  .point-toast h2 {
-    font-size:22px
-  }
-  .point-toast {
-    padding:12px 20px
-  }
   .finish-panel {
     padding:20px;
     top:54%
@@ -1443,14 +1398,14 @@ select option {
     line-height:1.6;
     margin-bottom:20px
   }
-  .welcome .assistance-row {
+  .welcome .welcome-setting-row {
     margin:12px 0
   }
   .welcome .mode-picker label>span {
     padding:9px 12px
   }
 }
-.welcome .assistance-row {
+.welcome .welcome-setting-row {
   margin:8px 0
 }
 /* Short screens keep the welcome controls beside the introduction. */
@@ -1475,7 +1430,7 @@ select option {
   .welcome .intro br { display:none }
   .welcome .mode-picker label>span { padding:7px 10px }
   .welcome .mode-picker legend { margin-bottom:6px }
-  .welcome .assistance-row { margin:6px 0 }
+  .welcome .welcome-setting-row { margin:6px 0 }
   .welcome .primary-button { min-height:40px }
   #welcome-guide { margin-top:2px }
 }
@@ -1497,7 +1452,7 @@ select option {
   .welcome .intro br { display:none }
   .welcome .mode-picker legend { margin-bottom:6px }
   .welcome .mode-picker label>span { padding:7px 10px }
-  .welcome .assistance-row { margin:6px 0 }
+  .welcome .welcome-setting-row { margin:6px 0 }
   .welcome .primary-button { min-height:40px }
   #welcome-guide { margin-top:2px }
 }

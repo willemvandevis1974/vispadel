@@ -4,14 +4,16 @@ import Court from './Court.js';
 import PhysicsWorld from './PhysicsWorld.js';
 import AIShotPressure from './AIShotPressure.js';
 import BackwallBoast from './BackwallBoast.js';
+import ShotContactError from './ShotContactError.js';
 
 export default class AIController extends PlayerController {
   static REACTION = Object.freeze({ easy: .25, medium: .15, hard: .08 });
-  static MISSED_SWING_SPEED = 14;
   static BACKWALL_BOAST_CHANCE = .15;
   #cooldown = 0;
   #random;
   #boastSeed;
+  #contactSeed;
+  #readingRebound = false;
   #servePlacement = 0.8;
   #servePower = 0.4;
   #secondServePlacement = .25;
@@ -30,10 +32,13 @@ export default class AIController extends PlayerController {
     super(); this.#random = MathUtils.seeded(seed);
     this.#reactionRandom = MathUtils.seeded(Math.imul(seed + 911, 2654435761));
     this.#boastSeed = Math.imul(seed + 1777, 2654435761);
+    this.#contactSeed = Math.imul(seed + 2939, 2654435761);
   }
   get kind() { return 'ai'; }
   get waitingForGlass() { return this.#waitingForGlass; }
   get yieldingToPartner() { return this.#partnerSpace !== null; }
+  get contactSeed() { return this.#contactSeed; }
+  get readingRebound() { return this.#readingRebound; }
   contactPressure(player, ball, rules, difficulty = this.#difficulty ?? 'easy') {
     return rules.lastTeam === player.team ? 0 : this.#pressure.evaluate(player, ball, difficulty);
   }
@@ -49,6 +54,10 @@ export default class AIController extends PlayerController {
         minHeight: vary(.2, .02), maxHeight: vary(2.8, .06), cooldown: vary(.5, .05) };
       this.#aim = { x: (this.#reactionRandom() < .5 ? -1 : 1) * vary(.75, .2), y: -end * .3 };
     }
+    const rebound = ball.fenceRebound;
+    const readTime = (ShotContactError.FENCE_READ_TIME[difficulty] ?? .16) *
+      (this.#response.delay / (AIController.REACTION[difficulty] ?? .25));
+    this.#readingRebound = Boolean(ball.active && rules.lastTeam !== player.team && rebound?.deflected && rebound.age < readTime);
     this.#waitingForGlass = Boolean(context.waitForBackGlass && player.id === chaser && rules.lastTeam !== player.team);
     if (rules.lastTeam === player.team) this.#racketSide = 0;
     const bounds = Court.laneBounds(player.lane, end);
@@ -72,7 +81,7 @@ export default class AIController extends PlayerController {
       return { move: MathUtils.normalize((partnerSpace.x - player.x) * 2.5, (partnerSpace.y - player.y) * 2.5),
         aim: { x: 0, y: -end * .3 }, shot: null };
     }
-    if (ball.active && rules.lastTeam !== player.team && ball.age < this.#response.delay) {
+    if (ball.active && rules.lastTeam !== player.team && (ball.age < this.#response.delay || this.#readingRebound)) {
       // Continue the previous recovery while reading the new shot. Do not head
       // toward its predicted interception point before the reaction has elapsed.
       // Retain the glass plan so slowing below the speed threshold during
@@ -91,8 +100,8 @@ export default class AIController extends PlayerController {
       const canReceive = !rules.service || (rules.landed && player.id === rules.receiver);
       const response = this.#response;
       if (!this.#waitingForGlass && canReceive && ball.y * end > 0 && distance < response.reach && ball.z < response.maxHeight && ball.z > response.minHeight && ball.age > response.minAge && !this.#cooldown) {
-        // Running and stretching can require a block even on an ordinary ball.
-        // Only a genuinely fast emergency contact can cause a missed swing.
+        // Keep attempting reachable contacts. Mishits are resolved physically
+        // at racket contact instead of skipping a swing for two seconds.
         const pressure = this.contactPressure(player, ball, rules, difficulty);
         // A separate roll stays fixed for the incoming stroke without changing
         // ordinary shot randomness. Only a genuine running, weak-rebound save
@@ -106,18 +115,11 @@ export default class AIController extends PlayerController {
             return { move: { x: 0, y: 0 }, aim: boast.aim, shot: boast, planted: true };
           }
         }
-        const desperate = MathUtils.clamp((pressure - AIShotPressure.BLOCK_PRESSURE) / (1 - AIShotPressure.BLOCK_PRESSURE), 0, 1);
-        const velocity = ball.actualVelocity ?? ball.velocity;
-        const fast = Math.hypot(velocity.x, velocity.y, velocity.z) > AIController.MISSED_SWING_SPEED;
-        if (this.#random() < .085 + .35 * desperate ** 2 && fast && pressure > AIShotPressure.LOB_PRESSURE && !rules.wallRebound) {
-          this.#cooldown = 2;
-        }
-        else {
-          const glassDefense = rules.wallRebound && Math.abs(player.y) > 6 && ball.z < 1.85;
-          const defensive = pressure > AIShotPressure.BLOCK_PRESSURE || glassDefense || ball.z < 0.65 || (ball.z < 1.9 && (Math.abs(player.y) > 7.5 || this.#random() < 0.18));
-          shot = { type: defensive ? 'defense' : 'attack', charge: defensive ? (this.#random() < (glassDefense ? .8 : .5) ? 0.55 : 0.1) : (ball.z > 2.1 && this.#random() < 0.6 ? 0.65 : 0.13) };
-          this.#cooldown = response.cooldown;
-        }
+        const overheadRoll = this.#random();
+        const glassDefense = rules.wallRebound && Math.abs(player.y) > 6 && ball.z < 1.85;
+        const defensive = pressure > AIShotPressure.BLOCK_PRESSURE || glassDefense || ball.z < 0.65 || (ball.z < 1.9 && (Math.abs(player.y) > 7.5 || this.#random() < 0.18));
+        shot = { type: defensive ? 'defense' : 'attack', charge: defensive ? (this.#random() < (glassDefense ? .8 : .5) ? 0.55 : 0.1) : (ball.z > 2.1 && overheadRoll < 0.6 ? 0.65 : 0.13) };
+        this.#cooldown = response.cooldown;
       }
     }
     const mustYield = this.#waitingForGlass || rules.lastTeam === player.team || player.id !== chaser || this.#cooldown > 0 ||
@@ -175,6 +177,7 @@ export default class AIController extends PlayerController {
   reset() {
     this.#cooldown = 0; this.#racketSide = 0; this.#waitingForGlass = false;
     this.#partnerSpace = null;
+    this.#readingRebound = false;
     this.#trackedShot = null; this.#difficulty = null; this.#movementTarget = null;
     this.#pressure.reset();
     this.#servePlacement = this.#random() < .5 ? .15 : .85;

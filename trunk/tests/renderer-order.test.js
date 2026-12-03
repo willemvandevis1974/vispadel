@@ -8,7 +8,7 @@ import CourtView from '../js/CourtView.js';
 function scene(localY, ballY, x = 0, receiving = null) {
   globalThis.window = { devicePixelRatio: 1 };
   globalThis.ResizeObserver = class { observe() {} disconnect() {} };
-  globalThis.Image = class { complete = true; naturalWidth = 64; };
+  globalThis.Image = class { complete = true; naturalWidth = 1440; naturalHeight = 190; };
   const calls = [], stack = [];
   let facing = 1, actor = null;
   const gradient = () => ({ colors: [], addColorStop(_offset, color) { this.colors.push(color); } });
@@ -17,7 +17,8 @@ function scene(localY, ballY, x = 0, receiving = null) {
     save() { stack.push(facing); }, restore() { facing = stack.pop() ?? 1; },
     scale(x) { facing *= Math.sign(x); },
     drawImage(image) {
-      actor = String(image.src).split('/').at(-1); calls.push(actor, `${actor}-facing:${facing}`);
+      actor = image.src.pathname.split('/').at(-1).replace(/-turn\.svg$/, '.svg');
+      calls.push(actor, `${actor}-facing:${facing}`);
     },
     fillText(text) { calls.push(`text:${text}`); },
     fill() {
@@ -36,9 +37,9 @@ function scene(localY, ballY, x = 0, receiving = null) {
   ball.place(receiving?.ballX ?? x, ballY, receiving?.ballZ ?? .3);
   const player = (id, y, sprite) => ({ id, x, y, sprite, name: sprite, team: id,
     lane: id === 0 ? receiving?.lane ?? 1 : 1,
-    animation: 0, speed: 0, swing: 0, controller: { kind: id === 0 ? 'human' : 'ai' } });
+    animation: 0, speed: 0, velocity: { x: 0, y: 0 }, swing: 0, controller: { kind: id === 0 ? 'human' : 'ai' } });
   renderer.render({ phase: receiving?.phase ?? 'rally', time: 10, playerLocatorAge: 10, ball, players: [player(0, localY, 'pip'), player(1, -localY, 'coral')],
-    settings: { get: () => 'precise' }, input: receiving?.aim ? { preparing: true, preview: () => receiving.aim } : {},
+    settings: { preset: { assistance: 'precise' } }, input: receiving?.aim ? { preparing: true, preview: () => receiving.aim } : {},
     score: { end: team => (team === 0 ? 1 : -1) * (receiving?.end ?? -1) },
     rules: receiving ? { service: receiving.service ?? true, lastTeam: 1, receiver: 0 } : null,
     servePreview: null, landing: null }, 1 / 60);

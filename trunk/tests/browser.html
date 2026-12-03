@@ -62,7 +62,8 @@ try {
     if(parameters.get('mode')==='match')check('Match scoreboard and set columns visible',game.score.mode==='match'&&!d.querySelector('#score-wrap').classList.contains('arcade'));
     check('Human starts at serve',game.phase==='serve');
     const names=game.players.map(player=>player.name);
-    check('Four distinct names use the requested name pool',new Set(names).size===4&&names.every(name=>FishNames.ALL.includes(name)));
+    check('Fish use their sprite names or the saved player name',game.players.every(player=>player.name===(
+      (player.id===0&&w.deepCourt.settings.get('playerName'))||FishNames.BY_SPRITE[player.sprite])));
     check('Guide identifies the selected player and partner names',d.querySelector('#guide-player-name').textContent.includes(names[0])&&d.querySelector('#guide-partner-name').textContent.includes(names[1]));
     check('Scoreboard shows both current rosters',game.players.every(player=>d.querySelector(`#roster-${player.team}`).textContent.includes(player.name)));
     check('Keyboard focus on court',d.activeElement===canvas);
@@ -143,21 +144,22 @@ try {
     }
     game.pause();check('Pause opens menu',d.querySelector('#menu-dialog').open);
     check('Retired movement and camera settings are removed',!d.querySelector('#shot-controls')&&!d.querySelector('#camera-setting'));
-    const ballSpeed=d.querySelector('#ball-speed');ballSpeed.value='150';ballSpeed.dispatchEvent(new w.Event('input'));
-    check('Ball speed applies immediately and shows its multiplier',game.ball.speed===1.5&&d.querySelector('#ball-speed-value').textContent==='1.50×');
-    check('Ball speed persists',JSON.parse(w.localStorage.getItem('deep-court.settings.v1')).ballSpeed===1.5);
-    ballSpeed.value='100';ballSpeed.dispatchEvent(new w.Event('input'));
-    check('Original ball speed can be restored',game.ball.speed===1);
-    const bodyHits=d.querySelector('#body-hits');bodyHits.value='off';bodyHits.dispatchEvent(new w.Event('change'));
-    check('Body-hit faults can be disabled immediately',!w.deepCourt.settings.get('bodyHits')&&d.querySelector('#guide-body-hits').textContent.includes('passes through every fish'));
-    check('Body-hit setting persists',JSON.parse(w.localStorage.getItem('deep-court.settings.v1')).bodyHits===false);
-    bodyHits.value='on';bodyHits.dispatchEvent(new w.Event('change'));
-    check('Body-hit faults can be restored immediately',w.deepCourt.settings.get('bodyHits')&&d.querySelector('#guide-body-rule').textContent==='A body touch loses the point.');
-    const difficulty=d.querySelector('#ai-difficulty'),assistanceBefore=w.deepCourt.settings.get('assistance');
-    difficulty.value='easy';difficulty.dispatchEvent(new w.Event('change'));
-    check('AI difficulty applies independently of player assistance',w.deepCourt.settings.get('aiDifficulty')==='easy'&&w.deepCourt.settings.get('assistance')===assistanceBefore);
-    check('AI difficulty persists',JSON.parse(w.localStorage.getItem('deep-court.settings.v1')).aiDifficulty==='easy');
-    difficulty.value='medium';difficulty.dispatchEvent(new w.Event('change'));
+    check('Separate difficulty controls are removed',!d.querySelector('#welcome-assistance,#menu-assistance,#ai-difficulty,#ball-speed,#body-hits'));
+    const difficulty=d.querySelector('#menu-difficulty'),welcome=d.querySelector('#welcome-difficulty');
+    const initialDifficulty=difficulty.value;
+    for(const [level,assistance,ai,speed,hits] of [
+      ['easy','balanced','easy',1,false],['medium','balanced','medium',1.1,false],
+      ['hard','balanced','hard',1.2,true],['extreme','precise','hard',1.3,true]
+    ]){
+      difficulty.value=level;difficulty.dispatchEvent(new w.Event('change'));
+      const preset=w.deepCourt.settings.preset;
+      check(`${level} applies the whole preset and synchronizes the welcome screen`,welcome.value===level&&game.ball.speed===speed&&
+        preset.assistance===assistance&&preset.aiDifficulty===ai&&preset.bodyHits===hits&&
+        d.querySelector('#difficulty-description').textContent.includes(speed.toFixed(2)+'×')&&
+        d.querySelector('#guide-body-rule').textContent.includes(hits?'loses the point':'ignored'));
+      check(`${level} persists`,JSON.parse(w.localStorage.getItem('deep-court.settings.v1')).difficulty===level);
+    }
+    difficulty.value=initialDifficulty;difficulty.dispatchEvent(new w.Event('change'));
     const time=game.time;w.__advance(.1);check('Pause freezes simulation',game.time===time);
     d.querySelector('#menu-guide').click();await wait(30);check('Guide replaces menu and stays paused',game.paused&&d.querySelector('#guide-dialog').open&&!d.querySelector('#menu-dialog').open);
     d.querySelector('#guide-done').click();await wait(30);check('Guide returns to paused menu',game.paused&&d.querySelector('#menu-dialog').open);
@@ -166,8 +168,6 @@ try {
     check('Visible focus loss does not open the pause menu',!game.paused&&!d.querySelector('#menu-dialog').open);
     const resumedTime=game.time;w.__advance(.1);check('Play continues after visible focus loss',game.time>resumedTime);
     game.pause();w.dispatchEvent(new w.Event('blur'));check('Focus loss cannot resume a paused game',game.paused);d.querySelector('#resume-button').click();
-    const select=d.querySelector('#menu-assistance');select.value='balanced';select.dispatchEvent(new w.Event('change'));
-    check('Assistance persists',JSON.parse(w.localStorage.getItem('deep-court.settings.v1')).assistance==='balanced');
     report.snapshot=game.snapshot();
     if(parameters.get('scene')==='menu')d.querySelector('#menu-button').click();
     if(parameters.get('scene')==='guide')d.querySelector('#guide-button').click();
@@ -227,7 +227,7 @@ try {
   }
   if(!['welcome','layout'].includes(parameters.get('scene'))&&parameters.get('audio')!=='skip') {
     await game.whenAudioReady();
-    report.audio=game.audioDiagnostics;check('Nine MP3 assets including fence, boast and smash decode',game.audioAssets.length===9&&game.audioAssets.includes('fence')&&game.audioAssets.includes('boast')&&game.audioAssets.includes('smash'));
+    report.audio=game.audioDiagnostics;check('Ten MP3 assets including fence, boast, smash and net decode',game.audioAssets.length===10&&['fence','boast','smash','net'].every(name=>game.audioAssets.includes(name)));
   }
   await wait(150);w.__advance(.1);
   if(game.phase!=='ready') {

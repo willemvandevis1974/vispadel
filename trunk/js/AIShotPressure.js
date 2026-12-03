@@ -1,4 +1,5 @@
 import MathUtils from './MathUtils.js';
+import ShotContactError from './ShotContactError.js';
 
 /** Time, footwork and racket demands of the incoming stroke, shared by decisions and contact. */
 export default class AIShotPressure {
@@ -41,7 +42,9 @@ export default class AIShotPressure {
     const running = MathUtils.clamp((speed - 1.4) / 3, 0, 1);
     const pressure = pace * (.22 + .55 * rushed + .23 * running) +
       .22 * rushed + .28 * stretch + .16 * running + turnTime;
-    return MathUtils.clamp(pressure * this.#variation * (AIShotPressure.TOLERANCE[difficulty] ?? 1), 0, 1);
+    const demands = ShotContactError.demands(player, ball);
+    return MathUtils.clamp(Math.max(pressure, demands.cramped, demands.fence) * this.#variation *
+      (AIShotPressure.TOLERANCE[difficulty] ?? 1), 0, 1);
   }
 
   reset() { this.#shotId = null; this.#start = null; this.#velocity = null; }

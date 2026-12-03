@@ -109,15 +109,22 @@ test('AI difficulty does not change human, gamepad or remote shot selection', ()
   }
 });
 
-test('difficulty defaults to Easy, assistance defaults to Balanced, and saved choices stay independent', () => {
+test('difficulty persists as one setting and resolves the four exact presets', () => {
   let saved = null; const storage = { getItem: () => saved, setItem: (_key, value) => { saved = value; } };
-  const settings = new Settings(storage); assert.equal(settings.get('aiDifficulty'), 'easy');
-  for (const value of ['easy', 'medium', 'hard']) {
-    settings.set('aiDifficulty', value); assert.equal(new Settings(storage).get('aiDifficulty'), value);
-    assert.equal(settings.get('assistance'), 'balanced');
+  const settings = new Settings(storage); assert.equal(settings.get('difficulty'), 'easy');
+  for (const [difficulty, assistance, aiDifficulty, ballSpeed, bodyHits] of [
+    ['easy', 'balanced', 'easy', 1, false],
+    ['medium', 'balanced', 'medium', 1.10, false],
+    ['hard', 'balanced', 'hard', 1.20, true],
+    ['extreme', 'precise', 'hard', 1.30, true]
+  ]) {
+    settings.set('difficulty', difficulty);
+    assert.deepEqual(settings.preset, { assistance, aiDifficulty, ballSpeed, bodyHits });
+    const restored = new Settings(storage);
+    assert.equal(restored.get('difficulty'), difficulty); assert.deepEqual(restored.preset, settings.preset);
   }
-  settings.set('aiDifficulty', 'impossible'); assert.equal(settings.get('aiDifficulty'), 'hard');
-  settings.set('assistance', 'precise'); assert.equal(settings.get('aiDifficulty'), 'hard');
-  assert.equal(new Settings(storage).get('assistance'), 'precise'); assert.equal(new Settings(storage).get('aiDifficulty'), 'hard');
-  saved = JSON.stringify({ aiDifficulty: true }); assert.equal(new Settings(storage).get('aiDifficulty'), 'easy');
+  for (const invalid of ['impossible', 'constructor', true, null]) {
+    settings.set('difficulty', invalid); assert.equal(settings.get('difficulty'), 'extreme');
+    saved = JSON.stringify({ difficulty: invalid }); assert.equal(new Settings(storage).get('difficulty'), 'easy');
+  }
 });

@@ -63,34 +63,19 @@ test('remote players can explicitly select a neutral shot',()=>{
   assert.equal(controller.sample({},.01).shot.type,'neutral');assert.equal(controller.sample({},.01).shot,null);
 });
 test('settings validate persisted values and safely tolerate blocked storage',()=>{
-  const storage={getItem:()=>JSON.stringify({mode:'nonsense',assistance:'precise',volume:99}),setItem(){throw Error('blocked');}};
-  const settings=new Settings(storage);assert.equal(settings.get('mode'),'arcade');assert.equal(settings.get('assistance'),'precise');assert.equal(settings.get('volume'),.65);
-  settings.set('assistance','balanced');assert.equal(settings.get('assistance'),'balanced');settings.set('mode','bad');assert.equal(settings.get('mode'),'arcade');
+  const storage={getItem:()=>JSON.stringify({mode:'nonsense',difficulty:'extreme',volume:99}),setItem(){throw Error('blocked');}};
+  const settings=new Settings(storage);assert.equal(settings.get('mode'),'arcade');assert.equal(settings.get('difficulty'),'extreme');assert.equal(settings.get('volume'),.65);
+  settings.set('difficulty','medium');assert.equal(settings.get('difficulty'),'medium');settings.set('mode','bad');assert.equal(settings.get('mode'),'arcade');
 });
-test('saved Relaxed assistance falls back to Balanced and preserves other preferences',()=>{
-  let saved=JSON.stringify({assistance:'relaxed',aiDifficulty:'hard',bodyHits:true,volume:.4});
+test('retired preferences are ignored when loading and saving',()=>{
+  const retired={stopToAim:false,camera:'fixed',assistance:'precise',aiDifficulty:'hard',ballSpeed:1.75,bodyHits:true};
+  let saved=JSON.stringify({...retired,keepNear:true});
   const storage={getItem:()=>saved,setItem:(_key,value)=>{saved=value;}};
   const settings=new Settings(storage);
-  assert.equal(settings.get('assistance'),'balanced');assert.equal(settings.get('aiDifficulty'),'hard');
-  assert.equal(settings.get('bodyHits'),true);assert.equal(settings.get('volume'),.4);
-  settings.set('sound',false);assert.equal(JSON.parse(saved).assistance,'balanced');
-  settings.set('assistance','precise');settings.set('assistance','relaxed');
-  assert.equal(new Settings(storage).get('assistance'),'precise');
-});
-test('body-hit faults default off, persist their toggle and reject invalid settings',()=>{
-  let saved=null;
-  const storage={getItem:()=>saved,setItem:(_key,value)=>{saved=value;}};
-  const settings=new Settings(storage);assert.equal(settings.get('bodyHits'),false);
-  settings.set('bodyHits',false);assert.equal(new Settings(storage).get('bodyHits'),false);
-  settings.set('bodyHits','true');assert.equal(settings.get('bodyHits'),false);
-  settings.set('bodyHits',true);assert.equal(new Settings(storage).get('bodyHits'),true);
-});
-test('retired movement and camera preferences are ignored when loading and saving',()=>{
-  let saved=JSON.stringify({stopToAim:false,camera:'fixed',bodyHits:false,keepNear:true});
-  const storage={getItem:()=>saved,setItem:(_key,value)=>{saved=value;}};
-  const settings=new Settings(storage);
-  assert.equal(settings.get('stopToAim'),undefined);assert.equal(settings.get('camera'),undefined);
-  assert.equal(settings.get('bodyHits'),false);assert.equal(settings.get('keepNear'),true);
-  settings.set('stopToAim',false);settings.set('camera','fixed');settings.set('volume',.5);
-  assert.ok(!('stopToAim' in JSON.parse(saved)));assert.ok(!('camera' in JSON.parse(saved)));
+  assert.equal(settings.get('difficulty'),'easy');assert.equal(settings.get('keepNear'),true);
+  for(const [key,value] of Object.entries(retired)){
+    settings.set(key,value);assert.equal(settings.get(key),undefined);
+  }
+  settings.set('volume',.5);
+  for(const key of Object.keys(retired))assert.ok(!(key in JSON.parse(saved)));
 });

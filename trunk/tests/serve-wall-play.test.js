@@ -141,6 +141,10 @@ test('soft wide serves bounce in the box then fault against the fence at either 
     assert.ok(bounce && court.isServiceBox(bounce.x, bounce.y, end, box), JSON.stringify(events));
     assert.deepEqual(events.map(event => event.type), ['bounce', 'fence']);
     assert.deepEqual(rules.result, { type: 'fault', reason: 'Serve touched the fence' });
+    assert.equal(rules.call.kind, 'wall');
+    assert.equal(rules.call.axis, 'x');
+    assert.equal(Math.abs(rules.call.position.x), Court.HALF_WIDTH);
+    assert.ok(Math.abs(rules.call.position.y) < 6);
   }
 });
 
@@ -150,6 +154,10 @@ test('overpowered T serves land outside the box and count as a service fault', (
     const bounce = shot.events.find(event => event.type === 'bounce');
     assert.ok(bounce && Math.abs(bounce.y) > Court.SERVICE_LINE + Court.BALL_RADIUS);
     assert.deepEqual(shot.rules.result, { type: 'fault', reason: 'Serve outside the diagonal box' });
+    assert.equal(shot.rules.call.kind, 'service-box');
+    assert.equal(shot.rules.call.side, -box);
+    assert.equal(shot.rules.call.end, -end);
+    assert.equal(shot.rules.call.position.y, bounce.y);
     assert.equal(shot.preview.warning, 'Long');
   }
 });

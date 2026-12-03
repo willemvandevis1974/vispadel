@@ -16,12 +16,26 @@ test('opponent glass and fence are legal only after the floor',()=>{
 test('second floor bounce loses the point, with glass between bounces',()=>{
   const rules=rally();rules.floor(2,-8);rules.wall(2,-10,'glass');rules.wall(5,-8,'glass');
   assert.equal(rules.bounces,1);assert.equal(rules.wallRebound,true);assert.equal(rules.floor(3,-7).winner,1);
+  assert.deepEqual(rules.call, { kind: 'double-bounce',
+    first: { x: 2, y: -8, z: Court.BALL_RADIUS }, position: { x: 3, y: -7, z: Court.BALL_RADIUS } });
 });
 test('own glass can be used as a return but own fence cannot',()=>{
   const good=rally();assert.equal(good.wall(2,10,'glass'),null);assert.equal(good.floor(2,-7),null);
   const bad=rally();assert.equal(bad.wall(5,3,'fence').winner,0);
 });
 test('floor on the hitting team’s side is a fault',()=>assert.equal(rally().floor(0,4).winner,0));
+test('a failed net return reports the cause while a tape clip can remain live',()=>{
+  const contact = { x: 1.2, y: 0, z: .6 };
+  const failed=rally();failed.net(contact);assert.equal(failed.result,null);
+  assert.deepEqual(failed.floor(0,4),{type:'point',winner:0,reason:'Ball hit the net'});
+  assert.deepEqual(failed.call, { kind: 'net', position: contact });
+  const netServe = serve(); netServe.net(contact); netServe.floor(0,-4);
+  assert.deepEqual(netServe.call, { kind: 'net', position: contact });
+  const clipped=rally();clipped.net();assert.equal(clipped.floor(0,-4),null);
+  clipped.hit(players[0],{y:-4});
+  assert.equal(clipped.floor(0,-4).reason,RallyRules.OWN_SIDE_BOUNCE,'The next stroke starts with fresh net history.');
+  assert.equal(clipped.call.kind, 'floor');
+});
 test('same-team and double contacts lose, while alternate team contact resets bounce history',()=>{
   assert.equal(rally().hit(players[3],{y:3}).winner,0);
   assert.equal(rally().hit(players[2],{y:3}).winner,0);

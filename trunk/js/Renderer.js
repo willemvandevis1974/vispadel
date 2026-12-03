@@ -1,20 +1,24 @@
 import MathUtils from './MathUtils.js';
 import PhysicsWorld from './PhysicsWorld.js';
 import BallRenderer from './BallRenderer.js';
+import RallyCallRenderer from './RallyCallRenderer.js';
 import ChargeIndicator from './ChargeIndicator.js';
 import GameLayout from './GameLayout.js';
 import ShotSelector from './ShotSelector.js';
 import BackwallBoast from './BackwallBoast.js';
 import RacketAnimation from './RacketAnimation.js';
+import FishSprite from './FishSprite.js';
 
 export default class Renderer {
   static PLAYER_LOCATOR_DURATION = 4;
+  static LANDING_PULSE_SECONDS = .48;
   #canvas; #ctx; #camera; #particles;
-  #images = new Map();
+  #fishSprites = new Map(['pip', 'coral', 'finn', 'pearl'].map(name => [name, new FishSprite(name)]));
   #width = 1; #height = 1; #dpr = 1;
   #decor = [];
   #sand = [];
   #ballRenderer;
+  #rallyCalls;
   #time = 0;
   #observer;
   #lastGame;
@@ -24,9 +28,7 @@ export default class Renderer {
     this.#canvas = canvas; this.#ctx = canvas.getContext('2d', { alpha: false });
     this.#camera = camera; this.#particles = particles;
     this.#ballRenderer = new BallRenderer(camera);
-    for (const name of ['pip', 'coral', 'finn', 'pearl']) {
-      const image = new Image(); image.src = new URL(`../resources/${name}.svg`, import.meta.url); this.#images.set(name, image);
-    }
+    this.#rallyCalls = new RallyCallRenderer(camera);
     const random = MathUtils.seeded(493);
     for (let i = 0; i < 32; i++) {
       const side = i % 2 ? -1 : 1;
@@ -36,7 +38,7 @@ export default class Renderer {
     this.#observer = new ResizeObserver(() => this.#resize()); this.#observer.observe(canvas);
     this.#resize();
   }
-  get loadedImages() { return [...this.#images].filter(([, image]) => image.complete && image.naturalWidth).map(([name]) => name); }
+  get loadedImages() { return [...this.#fishSprites].filter(([, sprite]) => sprite.ready).map(([name]) => name); }
   get layout() { return this.#layout; }
   impact(type, position) { this.#ballRenderer.impact(type, position); }
   resetRackets() { this.#rackets.reset(); }
@@ -61,9 +63,11 @@ export default class Renderer {
     this.#time += dt;
     const ctx = this.#ctx, w = this.#width, h = this.#height;
     const landing = game.phase === 'ready';
-    this.#camera.update(game.ball, dt, landing);
+    const call = game.rallyCall, callStrength = this.#rallyCalls.strength(call);
+    const pointOpacity = game.pointBallOpacity, ballOpacity = pointOpacity ?? 1;
+    this.#camera.update(call?.kind === 'out' && call.position ? call.position : game.ball, dt, landing);
     this.#particles.update(dt);
-    this.#ballRenderer.update(game.ball, dt);
+    this.#ballRenderer.update(game.ball, dt, game.ball.active || pointOpacity > 0);
     ctx.setTransform(this.#dpr, 0, 0, this.#dpr, 0, 0);
     this.#ocean(ctx, w, h);
     this.#particles.drawAmbient(ctx, w, h);
@@ -71,17 +75,17 @@ export default class Renderer {
     const decor = this.#decor.slice().sort((a, b) => (b.y - a.y) * viewSign);
     for (const plant of decor.filter(p => p.y * viewSign > -9)) this.#plant(ctx, plant);
     this.#floor(ctx, game);
-    this.#ballRenderer.drawShadow(ctx, game.ball);
+    if (ballOpacity > 0) this.#ballRenderer.drawShadow(ctx, game.ball, ballOpacity);
     // The net separates the far and near court; sort actors within each side.
     this.#enclosure(ctx, 'far');
     this.#serveAim(ctx, game);
     this.#landingMarker(ctx, game);
     const objects = game.players.map(player => ({ kind: 'fish', item: player, depth: this.#camera.project(player.x, player.y, 0).depth }));
-    objects.push({ kind: 'ball', item: game.ball, depth: this.#camera.project(game.ball.x, game.ball.y, game.ball.z).depth });
+    if (!callStrength && ballOpacity > 0) objects.push({ kind: 'ball', item: game.ball, depth: this.#camera.project(game.ball.x, game.ball.y, game.ball.z).depth });
     objects.sort((a, b) => b.depth - a.depth);
     const draw = object => {
-      if (object.kind === 'fish') this.#fish(ctx, object.item, game);
-      else this.#ballRenderer.draw(ctx, game.ball);
+      if (object.kind === 'fish') this.#fish(ctx, object.item, game, dt, object.item.id === call?.playerId ? callStrength : 0);
+      else this.#ballRenderer.draw(ctx, game.ball, ballOpacity);
     };
     for (const object of objects) if (object.item.y * viewSign >= 0) draw(object);
     this.#net(ctx, false);
@@ -97,6 +101,13 @@ export default class Renderer {
     this.#shotAim(ctx, game);
     ChargeIndicator.draw(ctx, this.#camera, ChargeIndicator.state(game));
     this.#playerLocator(ctx, game);
+    if (callStrength) {
+      this.#rallyCalls.draw(ctx, call);
+      if (ballOpacity > 0) this.#ballRenderer.draw(ctx, game.ball, ballOpacity);
+    }
+    if (ballOpacity > 0 && (callStrength || game.phase === 'rally')) {
+      this.#ballRenderer.drawLocator(ctx, game.ball, this.#layout.viewport, callStrength, ballOpacity);
+    }
   }
   #playerLocator(ctx, game) {
     const age = game.playerLocatorAge, duration = Renderer.PLAYER_LOCATOR_DURATION;
@@ -169,15 +180,6 @@ export default class Renderer {
     }
     this.#floorText(ctx, 'DEEP COURT', 0, 8.9, .22, '#c8e5bb48');
     this.#floorText(ctx, 'THE REEF CLUB', 0, -9.1, .13, '#c8e5bb60');
-    // Temporary floor reference using the same per-shot cutoff as finish selection.
-    const player = game.players.find(player => player.controller.kind === 'human') ?? game.players[0];
-    if (player) {
-      const cutoff = ShotSelector.shotTuning(player, game.ball, 23, game.settings.get('aiDifficulty')).finish.netDistance;
-      const y = game.score.end(player.team) * cutoff;
-      ctx.save(); ctx.lineCap = 'round'; ctx.setLineDash([1, 6]);
-      this.#line(ctx, [-5, y, .025], [5, y, .025], '#ffe36b', 2);
-      ctx.restore();
-    }
   }
   #floorText(ctx, text, x, y, size, color) {
     const p = this.#camera.project(x, y, .025), right = this.#camera.project(x+1,y,.025), up = this.#camera.project(x,y+1,.025);
@@ -202,6 +204,10 @@ export default class Renderer {
       this.#polygon(ctx,[[x,segment[0],0],[x,segment[1],0],[x,segment[1],3],[x,segment[0],3]],'#b1e4d109','#9cd8c744');
       for (let sy=segment[0];sy<=segment[1];sy+=2) this.#line(ctx,[x,sy,0],[x,sy,3],near?'#9cd8c73d':'#9cd8c77a',1.3);
       this.#line(ctx,[x,segment[0],3],[x,segment[1],3],'#9cd8c75a',1.3);
+      this.#polygon(ctx,[[x,segment[0],3],[x,segment[1],3],[x,segment[1],4],[x,segment[0],4]],'#0345520a','#71b7af44');
+      for (let sy = segment[0]; sy <= segment[1]; sy += .5) this.#line(ctx,[x,sy,3],[x,sy,4],'#a0cfb425',.6);
+      for (let z = 3.2; z < 4; z += .2) this.#line(ctx,[x,segment[0],z],[x,segment[1],z],'#a0cfb425',.6);
+      this.#line(ctx,[x,segment[0] + 2,3],[x,segment[0] + 2,4],'#9cd8c73d',1.3);
       if (!near) {
         // The middle side enclosure is mesh, not glass: visible and physically distinct.
         this.#polygon(ctx,[[x,-6,0],[x,6,0],[x,6,3],[x,-6,3]],'#0345520a','#71b7af44');
@@ -225,12 +231,26 @@ export default class Renderer {
     for(const x of [-5,5]) { this.#line(ctx,[x,0,0],[x,0,1.08],'#063b49',5); this.#line(ctx,[x,0,0],[x,0,1.08],'#adcec0',1.4); }
   }
   #landingMarker(ctx, game) {
-    if (game.phase !== 'rally' || game.settings.get('assistance') === 'precise' || !game.ball.active) return;
+    if (game.phase !== 'rally' || !game.ball.active || game.settings.preset.assistance !== 'balanced') return;
     const target = game.landing;
     if (!target) return;
-    const p = this.#camera.project(target.x,target.y,.03);
-    ctx.save(); ctx.translate(p.x,p.y); ctx.scale(1,.52); ctx.strokeStyle = '#e0f19299'; ctx.lineWidth = 1.3;
-    ctx.setLineDash([4,5]); ctx.beginPath(); ctx.arc(0,0,p.scale*.38,0,Math.PI*2); ctx.stroke(); ctx.setLineDash([]);
+    const emphasized = ['easy', 'medium'].includes(game.settings.get('difficulty'));
+    const p = this.#camera.project(target.x, target.y, .03);
+    const radius = p.scale * (emphasized ? .44 : .38);
+    const duration = emphasized ? .54 : Renderer.LANDING_PULSE_SECONDS;
+    const progress = game.ball.age / duration;
+    ctx.save(); ctx.translate(p.x, p.y); ctx.scale(1, .52);
+    if (target.pulse && progress < 1) {
+      ctx.globalAlpha = .9 * (1 - progress);
+      ctx.strokeStyle = '#e0f192'; ctx.lineWidth = emphasized ? 2.7 : 2.4;
+      ctx.beginPath(); ctx.arc(0, 0, radius + 3 + progress * 16, 0, Math.PI * 2); ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+    ctx.beginPath(); ctx.arc(0, 0, radius, 0, Math.PI * 2);
+    if (emphasized) { ctx.fillStyle = '#e0f1921a'; ctx.fill(); }
+    ctx.strokeStyle = emphasized ? '#e0f192cc' : '#e0f19299';
+    ctx.lineWidth = emphasized ? 1.8 : 1.3;
+    ctx.setLineDash([4, 5]); ctx.stroke();
     ctx.restore();
   }
   #shotAim(ctx, game) {
@@ -241,7 +261,7 @@ export default class Renderer {
     const preview = player.controller.preview?.(end) ?? game.input.preview?.(end);
     const intent = game.input.preparing ? preview : pending?.planted ? pending : null;
     if (!intent) return;
-    const sidewall = ShotSelector.sidewallStatus(player, game.ball, game.rules, intent, end, game.settings.get('assistance'));
+    const sidewall = ShotSelector.sidewallStatus(player, game.ball, game.rules, intent, end, game.settings.preset.assistance);
     const boast = !sidewall && BackwallBoast.power(player, game.ball, game.rules, intent, end) !== null;
     const origin = this.#camera.project(player.x, player.y, .06);
     const tip = sidewall ? this.#camera.project(sidewall.wall.x, sidewall.wall.y, .06) :
@@ -276,16 +296,17 @@ export default class Renderer {
     ctx.strokeStyle = risky ? '#f4b08c' : '#e3f095cc'; ctx.lineWidth = 1.4;
     ctx.beginPath(); ctx.arc(0, 0, target.scale * .34, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
   }
-  #fish(ctx, player, game) {
+  #fish(ctx, player, game, dt, flash) {
     const p = this.#camera.project(player.x,player.y,0), scale = p.scale;
     const bob = Math.sin(player.animation*2) * Math.min(.035,player.speed*.008) * scale;
-    const image = this.#images.get(player.sprite);
+    const sprite = this.#fishSprites.get(player.sprite);
     const receiving = (game.phase === 'serve' || game.phase === 'rally') && game.rules?.service &&
       player.team !== game.rules.lastTeam;
     const receivingForehand = receiving && player.lane === 1;
     // The right-side receiver keeps its open forehand toward the net instead
     // of mirroring the whole stance as the server or ball moves across court.
     const contactPose = this.#rackets.pose(player, game.time);
+    sprite?.update(player, game.ball, this.#camera.viewSign, Boolean(contactPose), dt);
     const facing = contactPose?.facing ?? (receivingForehand ? -game.score.end(player.team) * this.#camera.viewSign :
       (game.ball.x - player.x) * this.#camera.viewSign > 0 ? 1 : -1);
     const size = scale * 2.15;
@@ -329,7 +350,14 @@ export default class Renderer {
       extension = Math.hypot(x,y)-scale*.76;
     }
     const drawFish = () => {
-      if (image?.complete && image.naturalWidth) ctx.drawImage(image,-size*.46,-size*.88,size*.84,size);
+      ctx.save();
+      if (flash) {
+        ctx.shadowColor = RallyCallRenderer.CONTACT_COLOR;
+        ctx.shadowBlur = 7 + flash * 12;
+        ctx.filter = `brightness(${1 + flash * .95})`;
+      }
+      sprite?.draw(ctx,-size*.46,-size*.88,size*.84,size);
+      ctx.restore();
     };
     const positionRacket = () => {
       ctx.translate(shoulderX,shoulderY);
@@ -353,15 +381,29 @@ export default class Renderer {
     ctx.strokeStyle='#e7e3c5';ctx.lineWidth=scale*.025;
     for(const x of [.25,.30,.35]){ctx.beginPath();ctx.moveTo(scale*(x-.012),-scale*.027);ctx.lineTo(scale*(x+.012),scale*.027);ctx.stroke();}
     ctx.translate(scale*.76,0);ctx.rotate(Math.PI/2);
-    ctx.fillStyle=player.team===0?'#f2c98a':'#a0d1cf';ctx.strokeStyle='#113f48';ctx.lineWidth=Math.max(1,scale*.035);
-    ctx.beginPath();ctx.ellipse(0,0,scale*.34,scale*.40,0,0,Math.PI*2);ctx.fill();ctx.stroke();
+    // Keep the face open at impact, then show its edge as the swing rolls over.
+    const twist = contactPose ? contactPose.weight * (1 - contactPose.weight) * 4 :
+      .18 + .4 * Math.abs(sprite?.turn ?? 0) + .36 * Math.sin(swing * Math.PI);
+    const faceWidth = scale * .34 * (1 - .24 * twist);
+    ctx.strokeStyle='#113f48';ctx.lineWidth=Math.max(1,scale*.035);
+    ctx.fillStyle = this.#racketFinish(ctx, scale, faceWidth, player.team === 0);
+    ctx.beginPath();ctx.ellipse(0,0,faceWidth,scale*.40,0,0,Math.PI*2);ctx.fill();ctx.stroke();
     ctx.fillStyle='#124951';
-    for(let y=-2;y<=2;y++)for(let x=-2;x<=2;x++)if(x*x+y*y<8){ctx.beginPath();ctx.arc(x*scale*.11,y*scale*.12,Math.max(.65,scale*.029),0,Math.PI*2);ctx.fill();}
+    for(let y=-2;y<=2;y++)for(let x=-2;x<=2;x++)if(x*x+y*y<8){ctx.beginPath();ctx.arc(x*faceWidth*(.11/.34),y*scale*.12,Math.max(.65,scale*.029),0,Math.PI*2);ctx.fill();}
     ctx.restore();ctx.restore();
     const label = this.#camera.project(player.x,player.y,1.95);
     ctx.font=`600 ${MathUtils.clamp(scale*.22,10,13)}px 'Trebuchet MS', sans-serif`;ctx.textAlign='center';
     ctx.fillStyle=isHuman?'#eff5b8':'#d8e9d0cc';ctx.fillText(player.name.toUpperCase()+(isHuman?' · YOU':''),label.x,label.y-3);
     if(isHuman){ctx.fillStyle='#e4f38c';ctx.beginPath();ctx.moveTo(label.x-3,label.y+2);ctx.lineTo(label.x+3,label.y+2);ctx.lineTo(label.x,label.y+6);ctx.fill();}
+  }
+  #racketFinish(ctx, scale, width, warm) {
+    ctx.fillStyle = warm ? '#aa6949' : '#397883';
+    ctx.beginPath(); ctx.ellipse(scale * .055, 0, width, scale * .4, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    const finish = ctx.createLinearGradient(-width, -scale * .26, width, scale * .3);
+    finish.addColorStop(0, warm ? '#fff1c8' : '#e1f7dc');
+    finish.addColorStop(.44, warm ? '#f2c98a' : '#a0d1cf');
+    finish.addColorStop(1, warm ? '#bd8054' : '#5d9fa7');
+    return finish;
   }
   #plant(ctx, plant) {
     const p=this.#camera.project(plant.x,plant.y,-.25),s=p.scale*plant.height;

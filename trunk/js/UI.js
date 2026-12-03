@@ -1,15 +1,12 @@
 import GameLayout from './GameLayout.js';
 import ChargeIndicator from './ChargeIndicator.js';
+import Settings from './Settings.js';
 
 export default class UI {
   #game; #settings; #elements = new Map();
   #switchingDialog = false; #returnToMenu = false;
   #noticeTimer; #resizeObserver;
   #layoutMode;
-  #description = {
-    precise: 'Short timing window, close racket reach, and manual aim. No landing marker.',
-    balanced: 'A modest timing window, forgiving reach, and gentle help keeping shots in.'
-  };
   constructor(game, settings) {
     this.#game = game; this.#settings = settings;
     document.querySelectorAll('[id]').forEach(element => this.#elements.set(element.id, element));
@@ -34,10 +31,7 @@ export default class UI {
     this.#layoutMode = mode;
     for (const [name, value] of Object.entries({
       'hud-left': layout.left.x, 'hud-left-width': layout.left.width,
-      'hud-right': layout.right.x, 'hud-right-width': layout.right.width, 'hud-padding': layout.padding,
-      'court-center-x': layout.viewport.x + layout.viewport.width / 2,
-      'court-center-y': layout.viewport.y + layout.viewport.height / 2,
-      'point-toast-width': Math.min(360, layout.viewport.width - 24)
+      'hud-right': layout.right.x, 'hud-right-width': layout.right.width, 'hud-padding': layout.padding
     })) shell.style.setProperty(`--${name}`, `${value}px`);
     shell.classList.toggle('side-rails', layout.sideRails);
     shell.classList.toggle('hud-compact', layout.compact);
@@ -74,11 +68,12 @@ export default class UI {
     document.querySelector('[data-close="guide"]').addEventListener('click', () => this.#closeGuide());
     document.querySelectorAll('input[name="mode"]').forEach(input => input.addEventListener('change', () => this.#settings.set('mode', input.value)));
     this.#get('menu-mode').addEventListener('change', event => this.#settings.set('mode', event.target.value));
+    const playerName = this.#get('menu-player-name');
+    playerName.maxLength = Settings.PLAYER_NAME_LIMIT;
+    playerName.addEventListener('input', () => this.#settings.set('playerName', playerName.value));
+    playerName.addEventListener('blur', () => { playerName.value = this.#settings.get('playerName'); });
     for (const id of ['welcome-side', 'menu-side']) this.#get(id).addEventListener('change', event => this.#settings.set('playerSide', event.target.value));
-    for (const id of ['welcome-assistance','menu-assistance']) this.#get(id).addEventListener('change', event => this.#settings.set('assistance', event.target.value));
-    this.#get('ai-difficulty').addEventListener('change', event => this.#settings.set('aiDifficulty', event.target.value));
-    this.#get('ball-speed').addEventListener('input', event => this.#settings.set('ballSpeed', Number(event.target.value) / 100));
-    this.#get('body-hits').addEventListener('change', event => this.#settings.set('bodyHits', event.target.value === 'on'));
+    for (const id of ['welcome-difficulty', 'menu-difficulty']) this.#get(id).addEventListener('change', event => this.#settings.set('difficulty', event.target.value));
     this.#get('court-view').addEventListener('change', event => this.#settings.set('keepNear', event.target.value === 'near'));
     this.#get('volume-setting').addEventListener('input', event => {
       this.#settings.set('volume', Number(event.target.value) / 100);
@@ -137,24 +132,18 @@ export default class UI {
     clearTimeout(this.#noticeTimer); this.#noticeTimer = setTimeout(() => this.#show('system-message', false), 4500);
   }
   #syncSettings() {
-    const assistance = this.#settings.get('assistance');
-    const difficulty = this.#settings.get('aiDifficulty');
-    this.#get('ai-difficulty').value = difficulty;
-    this.#get('ball-speed').value = this.#settings.get('ballSpeed') * 100;
-    this.#text('ball-speed-value', `${this.#settings.get('ballSpeed').toFixed(2)}×`);
-    this.#text('ai-difficulty-description', ({ easy: 'More short lobs and loose returns, with wider placement errors.',
-      medium: 'Occasional short lobs and loose returns create chances to attack.',
-      hard: 'Tighter placement and fewer loose returns, with occasional mistakes.' }[difficulty]) + ' Applies immediately to all AI fish.');
-    for (const id of ['welcome-assistance','menu-assistance']) this.#get(id).value = assistance;
+    const difficulty = this.#settings.get('difficulty');
+    const { assistance, aiDifficulty, ballSpeed, bodyHits } = this.#settings.preset;
+    for (const id of ['welcome-difficulty', 'menu-difficulty']) this.#get(id).value = difficulty;
+    this.#text('difficulty-description', `${assistance === 'precise' ? 'Precise' : 'Balanced'} assistance · ${aiDifficulty} AI · ${ballSpeed.toFixed(2)}× ball speed · Body hits ${bodyHits ? 'on' : 'off'}`);
     document.querySelectorAll('input[name="mode"]').forEach(input => input.checked = input.value === this.#settings.get('mode'));
     this.#get('menu-mode').value = this.#settings.get('mode');
-    const bodyHits = this.#settings.get('bodyHits');
-    this.#get('body-hits').value = bodyHits ? 'on' : 'off';
+    const playerName = this.#get('menu-player-name');
+    if (document.activeElement !== playerName) playerName.value = this.#settings.get('playerName');
     this.#text('guide-body-hits', bodyHits ? 'Fin and tail-edge passes are forgiving, but a direct body hit still loses the point.' : 'Body-hit faults are off: the ball passes through every fish. Racket contacts still count.');
     this.#text('guide-body-rule', bodyHits ? 'A body touch loses the point.' : 'Body touches are ignored while body-hit faults are off.');
     for (const id of ['welcome-side', 'menu-side']) this.#get(id).value = this.#settings.get('playerSide');
     this.#get('volume-setting').value = this.#settings.get('volume') * 100;
-    this.#text('assistance-description', this.#description[assistance]);
     const muted = !this.#settings.get('sound');
     this.#get('menu-sound').value = muted ? 'off' : 'on';
     this.#get('sound-button').classList.toggle('muted', muted);
@@ -196,17 +185,13 @@ export default class UI {
     this.#text('phone-score-detail', arcade ? 'ARCADE' : `G ${score.games.join('–')} · S ${score.sets.join('–')}`);
     this.#get('phone-score').setAttribute('aria-label', this.#get('score-wrap').getAttribute('aria-label'));
     const message = game.message;
-    this.#show('point-toast', Boolean(message) && game.phase === 'point' && !game.paused);
-    if (message) {
-      this.#text('point-title', message.title); this.#text('point-detail', message.detail);
-      const points = `${score.pointText(0)} : ${score.pointText(1)}`;
-      this.#text('point-score', `YOU ${points} THEM${arcade ? '' : ` · Games ${score.games.join('–')} · Sets ${score.sets.join('–')}`}`);
-      this.#get('point-toast').classList.toggle('loss', message.kind === 'loss');
-    }
+    const announcement = message && (game.phase === 'point' || finished)
+      ? `${message.title} ${message.detail}. ${this.#get('score-wrap').getAttribute('aria-label')}` : '';
+    this.#text('rally-status', announcement);
     const shot = game.lastShot;
-    this.#show('shot-feedback', !ready && !finished && game.phase !== 'serve' && Boolean(shot) && game.time - shot.time < 2.6);
+    this.#show('shot-feedback', game.phase === 'rally' && Boolean(shot) && game.time - shot.time < 2.6);
     if (shot) {
-      this.#text('shot-family', `${shot.player.toUpperCase()} · ${shot.family.toUpperCase()}`);
+      this.#text('shot-family', `${players[shot.playerId].name.toUpperCase()} · ${shot.family.toUpperCase()}`);
       this.#text('shot-name', shot.name); this.#text('shot-quality', shot.quality > .8 ? 'Clean contact' : shot.quality > .6 ? 'On the stretch' : 'Rushed contact');
       this.#get('shot-feedback').classList.toggle('defense', shot.family === 'defense');
       this.#get('shot-feedback').classList.toggle('neutral', shot.family === 'neutral');
@@ -217,7 +202,8 @@ export default class UI {
     this.#show('play-hint', !finished && !ready && (serving || showRallyTip));
     if (serving) {
       const human = server.controller.kind !== 'ai';
-      this.#text('hint-main', human ? (game.serveToss >= 0 ? 'Bounce. Breathe. Serve.' : `${server.name}, your serve.`) : `${server.name} is serving.`);
+      const prompt = human ? (game.serveToss >= 0 ? 'Bounce. Breathe. Serve.' : `${server.name}, your serve.`) : `${server.name} is serving.`;
+      this.#text('hint-main', game.serveAttempt === 2 ? `Second serve · ${prompt}` : prompt);
       this.#text('hint-detail', human ? 'LEFT/RIGHT aim · Toward net: flat · Away: high · Hold SPACE · Release to serve, or auto at full power' : `${game.players[game.rules.receiver].name} receives · Get ready`);
     } else if (showRallyTip) {
       this.#text('hint-main', game.rules.lastTeam === 0 ? 'Move up together. Read the return.' : 'Get beside the ball. Release to swing.');
@@ -242,13 +228,13 @@ export default class UI {
     hit.style.setProperty('--shot-charge', `${(charge?.charge ?? 0) * 360}deg`);
     hit.style.setProperty('--shot-color', charge?.color ?? '#deef91');
     hit.classList.toggle('charging', Boolean(charge));
-    this.#text('touch-hit-label', serving ? 'SERVE' : 'HIT');
+    this.#text('touch-hit-label', serving ? (game.serveAttempt === 2 ? '2ND SERVE' : 'SERVE') : 'HIT');
     this.#text('touch-hit-intent', charge?.shotLabel ?? charge?.label ?? (serving ? 'HOLD FOR POWER' : 'HOLD TO AIM'));
     hit.setAttribute('aria-label', charge ? `${charge.label}${charge.shotLabel ? `, ${charge.shotLabel}` : ''}, ${Math.round(charge.charge * 100)} percent. Release to swing.` : 'Hold to stop and aim. Release to hit.');
     this.#text('touch-stick-label', game.input.preparing ? 'AIM' : serving ? 'PLACE SERVE' : 'MOVE');
     this.#text('touch-instruction', serving ? 'Left/right: placement. Up: flat. Down: high. Hold SERVE for power.' : game.input.preparing ? 'Up: attack. Down: defense. Center: neutral. Release HIT to swing.' : 'Move into position. Hold HIT, aim, release.');
-    this.#text('rally-count', ready ? '1 HUMAN · 3 AI' : `${game.stats.rally} SHOT RALLY · ${this.#settings.get('assistance').toUpperCase()}`);
-    this.#show('finish-panel', finished);
+    this.#text('rally-count', ready ? '1 HUMAN · 3 AI' : `${game.stats.rally} SHOT RALLY · ${this.#settings.get('difficulty').toUpperCase()}`);
+    this.#show('finish-panel', finished && !game.rallyCall?.remaining);
     if (finished) {
       this.#text('finish-title', message?.title || 'That’s a match.');
       const result = arcade ? `${score.points[0]}–${score.points[1]}` : score.history.map(set => set.join('–')).join('  /  ');

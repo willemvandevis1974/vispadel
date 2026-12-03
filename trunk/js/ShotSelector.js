@@ -6,19 +6,23 @@ import SidewallBoast from './SidewallBoast.js';
 import Court from './Court.js';
 import AIShotVariation from './AIShotVariation.js';
 import AIShotPressure from './AIShotPressure.js';
+import ShotContactError from './ShotContactError.js';
 
 export default class ShotSelector {
   static SMASH_CHARGE = .42;
-  static RULO = Object.freeze({ charge: .24, minAim: .65, fullDistance: 5.5, maxDistance: 7 });
+  static RULO = Object.freeze({ charge: .24, minAim: .65, fullDistance: 5.5, maxDistance: 7,
+    flight: .75, width: 4.5, depth: 3.6 });
   static HIGH_CONTACT = 1.85;
   static MAX_CONTACT_HEIGHT = 3.15;
-  static EASY_FINISH_DISTANCE_BONUS = 1;
-  static MEDIUM_FINISH_DISTANCE_BONUS = 1;
+  static CONTROLLED_FINISH_DISTANCE_BONUS = 1;
   static EASY_OVERHEAD = Object.freeze({ contactHeight: 2, maxContactHeight: 4, lift: .55, waitTime: .22, flightFactor: .7 });
   static CLEAN_AIM = Object.freeze({ minQuality: .8, fullQuality: .95, bonus: .15 });
   static LOB_AIM = Object.freeze({ fullAim: Math.SQRT1_2 });
   static LOB_POWER = Object.freeze({ controlledCharge: .6, fullRange: 18.7 });
   static DEFENSE_TOUCH = Object.freeze({ shortDepth: 1.9, fullCharge: .3 });
+  static VOLLEY_PACE = Object.freeze({
+    flightFactor: .67, netClearance: 1.02, fullNetDistance: 2.5, maxNetDistance: 4.5, fullTravel: 6, maxTravel: 10
+  });
   static FENCE_AIM = Object.freeze({
     minQuality: .7, fullQuality: .9, minAim: .45, fullAim: Math.SQRT1_2,
     fullDistance: 3.5, maxDistance: 5, width: 4.2, depth: 2.5, pace: .825
@@ -57,8 +61,7 @@ export default class ShotSelector {
     const finish = this.SMASH_FINISH, fence = this.FENCE_AIM;
     const controlled = player.controller?.kind !== 'ai';
     const easy = difficulty === 'easy' && controlled;
-    const distanceBonus = easy ? this.EASY_FINISH_DISTANCE_BONUS :
-      difficulty === 'medium' && controlled ? this.MEDIUM_FINISH_DISTANCE_BONUS : 0;
+    const distanceBonus = controlled ? this.CONTROLLED_FINISH_DISTANCE_BONUS : 0;
     const tuning = {
       finish: { ...finish, netDistance: vary(finish.netDistance, .15) + distanceBonus, contactHeight: vary(finish.contactHeight, .08),
         charge: vary(finish.charge, .035), quality: vary(finish.quality, .03),
@@ -121,7 +124,7 @@ export default class ShotSelector {
     else if (pressure > AIShotPressure.BLOCK_PRESSURE) { name = 'Block'; flight = 1.3 + pressure * .18; targetDepth = 5.1 - pressure * 1.1; spin = -.5; }
     else if (attack && high && afterGlass) { name = 'Bajada'; flight = 0.78; targetDepth = 6.8; spin = 2; }
     else if (high && attack && charge > ShotSelector.SMASH_CHARGE) { name = 'Smash'; flight = 0.56; targetDepth = 3.8; spin = 5; }
-    else if (high && ShotSelector.ruloIntent(command)) { name = 'Rulo'; flight = 1.05; targetDepth = 4.3; spin = 5.5; sideSpin = command.aim.x * 3.5; }
+    else if (high && ShotSelector.ruloIntent(command)) { name = 'Rulo'; flight = ShotSelector.RULO.flight; targetDepth = 4.3; spin = 5.5; sideSpin = command.aim.x * 3.5; }
     else if (high && attack && Math.abs(command.aim.x) > 0.38) { name = 'Víbora'; flight = 0.96; targetDepth = 7.5; spin = -1.5; sideSpin = command.aim.x * 4; }
     else if (high && defense && charge < 0.3 && Math.abs(command.aim.x) > 0.55) { name = 'Gancho'; flight = 1.35; targetDepth = 6.9; sideSpin = command.aim.x * 2.5; }
     else if (high && (!defense || charge < 0.32)) { name = 'Bandeja'; flight = 1.18; targetDepth = 7.1; spin = -2.5; }
@@ -141,15 +144,22 @@ export default class ShotSelector {
     // better prepared than when it was requested, or become a desperate reach.
     if (pressure > AIShotPressure.BLOCK_PRESSURE) command = { ...command, type: 'defense', charge: pressure > AIShotPressure.LOB_PRESSURE ? .55 : .1 };
     const quality = MathUtils.clamp(ShotSelector.contactQuality(player, ball) * (1 - pressure * AIShotPressure.QUALITY_LOSS), .2, 1);
+    const contactPressure = player.controller?.kind === 'ai' ?
+      (player.controller.contactPressure?.(player, ball, rules, 'easy') ?? 0) : 0;
+    const finishContact = shot => {
+      const contact = ShotContactError.apply(shot.velocity, { player, ball, rules, command, pressure: contactPressure,
+        difficulty: aiContext.difficulty, assistance: ShotSelector.ASSISTANCE[assistance].error, seed: this.#seed });
+      return { ...shot, velocity: contact.velocity, contactError: contact.error, returnDifficulty: contact.severity };
+    };
     const attack = command.type === 'attack', defense = command.type === 'defense', charge = command.charge;
     const sidewall = SidewallBoast.plan(player, ball, rules, command, end);
-    if (sidewall) return { ...sidewall, quality };
+    if (sidewall) return finishContact({ ...sidewall, quality });
     const boastPower = BackwallBoast.power(player, ball, rules, command, end);
     if (boastPower !== null) {
       const wall = this.#wallReturns.plan(ball.position, end, boastPower, command.aim.x);
-      return { name: 'Contrapared', velocity: wall.velocity, spin: { top: 0, side: 0 },
+      return finishContact({ name: 'Contrapared', velocity: wall.velocity, spin: { top: 0, side: 0 },
         quality: pressure > 0 ? quality : MathUtils.clamp(1 - Math.abs(MathUtils.distance(player, ball) - 0.72) * 0.6, 0.3, 1),
-        target: wall.target, family: 'defense' };
+        target: wall.target, family: 'defense' });
     }
     const high = ball.z >= ShotSelector.HIGH_CONTACT;
     let { name, flight, spin, sideSpin, targetDepth } = ShotSelector.stroke(player, ball, rules, command, pressure);
@@ -157,8 +167,8 @@ export default class ShotSelector {
     const finish = name === 'Smash' && quality >= tuning.finish.quality ?
       ShotSelector.finishStatus(player, ball, rules, command, end, this.#seed, aiContext.difficulty) : null;
     if (finish?.ready) {
-      return { name, ...finish.plan,
-        quality, family: command.type, finish: Math.abs(command.aim.x) > .45 ? 'Por tres' : 'Por cuatro' };
+      return finishContact({ name, ...finish.plan,
+        quality, family: command.type, finish: Math.abs(command.aim.x) > .45 ? 'Por tres' : 'Por cuatro' });
     }
     const config = ShotSelector.ASSISTANCE[assistance];
     const timingError = (1 - quality) * config.error;
@@ -195,13 +205,15 @@ export default class ShotSelector {
       const fence = tuning.fence;
       const wide = MathUtils.clamp((Math.abs(aimX) - fence.minAim) / (fence.fullAim - fence.minAim), 0, 1);
       const contact = MathUtils.clamp((quality - fence.minQuality) / (fence.fullQuality - fence.minQuality), 0, 1);
-      // The soft topspin overhead can find the mesh from midcourt as well.
-      // Ordinary drives and volleys still need their closer net position.
+      // Give a Rulo enough penetration to clear the net on a quicker flight,
+      // then reach the mesh soon after bouncing instead of hanging for a volley.
       const range = name === 'Rulo' ? ShotSelector.RULO : fence;
       const position = MathUtils.clamp((range.maxDistance - Math.abs(ball.y)) / (range.maxDistance - range.fullDistance), 0, 1);
       const angle = wide * contact * position;
-      lateralAim = MathUtils.lerp(lateralAim, Math.sign(aimX) * fence.width, angle);
-      targetDepth = MathUtils.lerp(targetDepth, Math.min(targetDepth, fence.depth), angle);
+      const width = fence.width + (name === 'Rulo' ? range.width - ShotSelector.FENCE_AIM.width : 0);
+      const depth = fence.depth + (name === 'Rulo' ? range.depth - ShotSelector.FENCE_AIM.depth : 0);
+      lateralAim = MathUtils.lerp(lateralAim, Math.sign(aimX) * width, angle);
+      targetDepth = MathUtils.lerp(targetDepth, Math.min(targetDepth, depth), angle);
       if (attack && name !== 'Rulo') flight *= MathUtils.lerp(1, fence.pace, angle);
     }
     if (attack && !high) flight *= 1 - MathUtils.clamp(charge, 0, 1) * 0.14;
@@ -217,19 +229,45 @@ export default class ShotSelector {
       const varied = this.#aiVariation.vary(target, flight, { ...aiContext, name, player, end, quality, pressure });
       target = varied.target; flight = varied.flight;
     }
-    // Guarantee ordinary shots have enough time to clear the net from low contact.
-    // Precise mode still permits tape errors from stretching and rushed contact.
+    // Choose a sensible intended arc. Actual contact errors are applied below,
+    // after this solver, so a mishit can hit the net or enclosure naturally.
     let velocity;
+    const clearance = (name === 'Chiquita' ? 1.02 : 1.18) - timingError * .22;
+    const liftLoss = timingError * .55;
     for (let i = 0; i < 12; i++) {
       velocity = PhysicsWorld.solve(ball.position, target, flight);
       const netTime = this.#netTime(ball.y, velocity.y);
       const net = PhysicsWorld.trajectory(ball.position, velocity, netTime).position;
-      const clearance = name === 'Chiquita' ? 1.02 : 1.18;
-      if (netTime < 0 || net.z >= clearance - timingError * 0.22) break;
+      if (netTime < 0 || net.z >= clearance) break;
       flight += 0.09;
     }
-    velocity.z -= timingError * .55;
-    return { name, velocity, spin: { top: spin, side: sideSpin }, quality, target, family: command.type };
+    if (name === 'Volley') {
+      const pace = ShotSelector.VOLLEY_PACE;
+      const nearNet = MathUtils.clamp((pace.maxNetDistance - Math.abs(ball.y)) /
+        (pace.maxNetDistance - pace.fullNetDistance), 0, 1);
+      const short = MathUtils.clamp((pace.maxTravel - MathUtils.distance(ball, target)) /
+        (pace.maxTravel - pace.fullTravel), 0, 1);
+      const boost = nearNet * short;
+      const quicker = flight * MathUtils.lerp(1, pace.flightFactor, boost);
+      if (quicker < flight) {
+        // Keep the landing and use more of the space above the tape. Check
+        // clearance after the lift loss from imperfect timing.
+        const volleyClearance = MathUtils.lerp(clearance, pace.netClearance, boost);
+        let low = quicker, high = flight;
+        for (let i = 0; i < 12; i++) {
+          const time = i === 0 ? quicker : (low + high) / 2;
+          const candidate = PhysicsWorld.solve(ball.position, target, time);
+          const netTime = this.#netTime(ball.y, candidate.y);
+          const net = PhysicsWorld.trajectory(ball.position, { ...candidate, z: candidate.z - liftLoss }, netTime).position;
+          if (netTime < 0 || net.z >= volleyClearance) {
+            high = time; velocity = candidate;
+            if (i === 0) break;
+          } else low = time;
+        }
+      }
+    }
+    velocity.z -= liftLoss;
+    return finishContact({ name, velocity, spin: { top: spin, side: sideSpin }, quality, target, family: command.type });
   }
   #netTime(y, vy) {
     const ratio = 1 + PhysicsWorld.DRAG * y / vy;

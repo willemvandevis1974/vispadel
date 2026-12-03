@@ -16,22 +16,23 @@ export default class ChargeIndicator {
     const serving = game.phase === 'serve';
     const serve = serving ? game.servePreview : null;
     if (serving && (serve?.server !== player.id || game.serveToss >= 0)) return null;
-    const sidewall = !serving && ShotSelector.sidewallStatus(player, game.ball, game.rules, intent, end, game.settings.get('assistance'));
+    const { assistance, aiDifficulty } = game.settings.preset;
+    const sidewall = !serving && ShotSelector.sidewallStatus(player, game.ball, game.rules, intent, end, assistance);
     const charge = MathUtils.clamp(intent.charge, 0, 1), type = serving ? 'serve' : sidewall ? sidewall.family : intent.type;
     const overhit = serving && charge > serve.safeCharge;
     let threshold = serving ? serve.safeCharge : type === 'attack' ? ShotSelector.SMASH_CHARGE : null;
     const ball = game.ball, rules = game.rules;
-    const heightLimit = ShotSelector.contactHeightLimit(player, ball, rules, intent, end, 23, game.settings.get('aiDifficulty'));
+    const heightLimit = ShotSelector.contactHeightLimit(player, ball, rules, intent, end, 23, aiDifficulty);
     const overheadReady = !serving && !sidewall && type === 'attack' && ball.active && ball.age >= .18 &&
       ball.z >= ShotSelector.HIGH_CONTACT && ball.z <= heightLimit && !rules.wallRebound &&
       rules.lastTeam !== player.team && (!rules.service || (rules.landed && rules.receiver === player.id)) &&
-      ball.y * end >= -.65 && MathUtils.distance(player, ball) <= ShotSelector.ASSISTANCE[game.settings.get('assistance')].reach;
+      ball.y * end >= -.65 && MathUtils.distance(player, ball) <= ShotSelector.ASSISTANCE[assistance].reach;
     const ready = overheadReady && charge > ShotSelector.SMASH_CHARGE;
     const rulo = !serving && !sidewall && !rules.wallRebound && ShotSelector.ruloIntent(intent);
     const ruloReady = overheadReady && rulo;
     if (rulo) threshold = ShotSelector.RULO.charge;
     const wallDefense = !serving && !sidewall && BackwallBoast.power(player, ball, rules, intent, end) !== null;
-    const finish = !serving && ready ? ShotSelector.finishStatus(player, ball, rules, intent, end, 23, game.settings.get('aiDifficulty')) : null;
+    const finish = !serving && ready ? ShotSelector.finishStatus(player, ball, rules, intent, end, 23, aiDifficulty) : null;
     const finishReady = Boolean(finish?.ready);
     // Preview the stroke throughout preparation, even before the ball is in
     // reach. Readiness remains a separate check at the actual contact window.

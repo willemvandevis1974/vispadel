@@ -57,18 +57,42 @@ function harness({ width = 390, height = 844, touch = true } = {}) {
   };
 }
 
-test('ball-speed slider applies to the running game while touch movement keeps its normal speed', () => {
+test('the game menu edits the player name while paused and clears it back to Pip', () => {
+  const { game, get } = harness();
+  try {
+    get('play-button').click();
+    get('phone-menu').click();
+    assert.equal(game.paused, true);
+    const field = get('menu-player-name');
+    field.focus();
+    field.value = 'Marée ';
+    field.dispatchEvent(new Event('input'));
+    assert.equal(field.value, 'Marée ', 'Updating the name must leave spaces in the field while typing.');
+    field.value += 'Bleue';
+    field.dispatchEvent(new Event('input'));
+    assert.equal(get('roster-0').textContent, 'Marée Bleue (you) + Coral');
+    assert.match(get('guide-player-name').textContent, /^Marée Bleue,/);
+    get('resume-button').click();
+    assert.equal(game.paused, false);
+    assert.equal(get('hint-main').textContent, 'Marée Bleue, your serve.');
+    get('phone-menu').click();
+    field.value = '';
+    field.dispatchEvent(new Event('input'));
+    assert.equal(get('roster-0').textContent, 'Pip (you) + Coral');
+  } finally { game.dispose(); }
+});
+
+test('difficulty changes the live ball speed while touch movement keeps its normal speed', () => {
   const results = [];
-  for (const speed of [1, 1.5, 2]) {
+  for (const [difficulty, speed] of [['easy', 1], ['medium', 1.1], ['hard', 1.2], ['extreme', 1.3]]) {
     const { game, settings, get, advance, pointer } = harness();
-    assert.equal(get('ball-speed').value, 100); assert.equal(get('ball-speed-value').textContent, '1.00×');
     get('play-button').click(); pointer('touch-hit', 'pointerdown', 1); advance(.1); pointer('touch-hit', 'pointerup', 1); advance(.9);
     assert.equal(game.phase, 'rally');
     for (const player of game.players.slice(1)) game.setController(player.id, new RemoteController());
     get('phone-menu').click();
-    get('ball-speed').value = String(speed * 100); get('ball-speed').dispatchEvent(new Event('input'));
-    assert.equal(settings.get('ballSpeed'), speed); assert.equal(game.ball.speed, speed);
-    assert.equal(get('ball-speed-value').textContent, `${speed.toFixed(2)}×`);
+    get('menu-difficulty').value = difficulty; get('menu-difficulty').dispatchEvent(new Event('change'));
+    assert.equal(game.ball.speed, speed);
+    assert.ok(get('difficulty-description').textContent.includes(`${speed.toFixed(2)}× ball speed`));
     get('resume-button').click();
     game.ball.place(0, -4, 2); game.ball.launch({ x: 0, y: 2, z: 0 });
     const player = game.players[0], start = player.x;
@@ -76,10 +100,10 @@ test('ball-speed slider applies to the running game while touch movement keeps i
     advance(.1);
     results.push({ ball: game.ball.y, player: player.x - start, time: game.time });
     // Apply a new speed to the ball already in flight, then restore the original.
-    settings.set('ballSpeed', 1); assert.equal(game.ball.speed, 1); assert.equal(get('ball-speed-value').textContent, '1.00×');
+    settings.set('difficulty', 'easy'); assert.equal(game.ball.speed, 1);
     game.dispose();
   }
-  assert.ok(results[0].ball < results[1].ball && results[1].ball < results[2].ball);
+  assert.ok(results.slice(1).every((result, index) => results[index].ball < result.ball));
   assert.ok(results[0].player > 0);
   for (const result of results) { assert.equal(result.player, results[0].player); assert.equal(result.time, results[0].time); }
 });
@@ -252,31 +276,32 @@ test('the phone control-area score follows Arcade and Match scoring, including g
   game.dispose();
 });
 
-test('rally-end popups show the reason and updated score briefly on desktop and phones', () => {
+test('rally calls leave the court clear and announce the reason and scoreboard on desktop and phones', () => {
   for (const touch of [false, true]) for (const mode of ['arcade', 'match']) {
     const { game, get, advance, pointer } = harness({ width: touch ? 390 : 1440, height: touch ? 844 : 768, touch });
-    game.start(mode); assert.equal(get('point-toast').hidden, true);
+    game.start(mode); assert.equal(get('point-toast'), undefined);
     pointer('touch-hit', 'pointerdown', 1); advance(.15);
     pointer('touch-hit', 'pointerup', 1); advance(.85);
     assert.equal(game.phase, 'rally');
     game.rules.netTouch(game.players[2]); advance(.1);
-    assert.equal(game.phase, 'point'); assert.equal(get('point-toast').hidden, false);
-    assert.equal(get('point-detail').textContent, 'Player touched the net');
-    assert.equal(get('point-score').textContent, mode === 'arcade' ? 'YOU 1 : 0 THEM' : 'YOU 15 : 0 THEM · Games 0–0 · Sets 0–0');
-    advance(2.5); assert.equal(get('point-toast').hidden, true);
+    assert.equal(game.phase, 'point'); assert.equal(game.rallyCall.kind, 'net');
+    assert.match(get('rally-status').textContent, /Player touched the net/);
+    assert.equal(get('points-0').textContent, mode === 'arcade' ? '1' : '15');
+    advance(2.5); assert.equal(get('rally-status').textContent, '');
     game.dispose();
   }
 });
 
-test('a game-winning point shows the new games score in the popup', () => {
+test('a game-winning point updates the scoreboard and its announcement', () => {
   const { game, get, advance, pointer } = harness();
   game.start('match');
   for (let i = 0; i < 3; i++) game.score.award(0);
   pointer('touch-hit', 'pointerdown', 1); advance(.15);
   pointer('touch-hit', 'pointerup', 1); advance(.85);
   game.rules.netTouch(game.players[2]); advance(.1);
-  assert.equal(get('point-title').textContent, 'Game, Reef Club.');
-  assert.equal(get('point-score').textContent, 'YOU 0 : 0 THEM · Games 1–0 · Sets 0–0');
+  assert.match(get('rally-status').textContent, /Game, Reef Club/);
+  assert.match(get('rally-status').textContent, /Games 1 to 0/);
+  assert.equal(String(get('games-0').textContent), '1');
   game.dispose();
 });
 
@@ -292,17 +317,28 @@ test('the phone menu exposes mute and volume, while desktop sound toggling stays
   get('resume-button').click(); assert.equal(game.paused, false); game.dispose();
 });
 
-test('AI difficulty can be changed immediately in phone and desktop menus independently of player assistance', () => {
+test('one difficulty choice is shared by the welcome screen and phone and desktop menus', () => {
   for (const touch of [false, true]) {
     const { game, settings, get } = harness({ width: touch ? 390 : 1440, height: touch ? 844 : 768, touch });
+    const welcome = get('welcome-difficulty'), menu = get('menu-difficulty');
+    assert.equal(welcome.value, 'easy');
+    for (const id of ['welcome-assistance', 'menu-assistance', 'ai-difficulty', 'ball-speed', 'body-hits']) {
+      assert.equal(get(id), undefined);
+    }
+    welcome.value = 'hard'; welcome.dispatchEvent(new Event('change'));
     get('play-button').click(); get(touch ? 'phone-menu' : 'menu-button').click();
     const score = game.score;
-    assert.equal(get('ai-difficulty').value, 'easy');
-    for (const difficulty of ['easy', 'hard', 'medium']) {
-      get('ai-difficulty').value = difficulty; get('ai-difficulty').dispatchEvent(new Event('change'));
-      assert.equal(settings.get('aiDifficulty'), difficulty); assert.equal(game.score, score);
-      assert.equal(settings.get('assistance'), 'balanced'); assert.equal(game.paused, true);
-      assert.match(get('ai-difficulty-description').textContent, /Applies immediately to all AI fish/);
+    assert.equal(menu.value, 'hard'); assert.equal(game.ball.speed, 1.2);
+    for (const [difficulty, assistance, hits] of [
+      ['extreme', 'Precise', 'on'], ['medium', 'Balanced', 'off'], ['hard', 'Balanced', 'on'], ['easy', 'Balanced', 'off']
+    ]) {
+      menu.value = difficulty; menu.dispatchEvent(new Event('change'));
+      assert.equal(settings.get('difficulty'), difficulty); assert.equal(welcome.value, difficulty);
+      assert.equal(game.score, score); assert.equal(game.paused, true);
+      assert.match(get('rally-count').textContent, new RegExp(difficulty.toUpperCase()));
+      assert.ok(get('difficulty-description').textContent.includes(`${assistance} assistance`));
+      assert.ok(get('difficulty-description').textContent.includes(`Body hits ${hits}`));
+      assert.match(get('guide-body-rule').textContent, hits === 'on' ? /loses the point/ : /ignored/);
     }
     get('resume-button').click(); assert.equal(game.paused, false); game.dispose();
   }

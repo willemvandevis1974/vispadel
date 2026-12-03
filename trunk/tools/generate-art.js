@@ -1,4 +1,5 @@
 import { writeFileSync } from 'node:fs';
+import { writeFishTurnSheets } from './generate-fish-turns.js';
 
 // Original vector artwork. Kept as SVGs so every display resolution stays sharp.
 const palettes = {
@@ -38,4 +39,5 @@ for (const [name, [light, body, dark, white, stripe]] of Object.entries(palettes
   </svg>`);
 }
 writeFileSync(new URL('../resources/icon.svg', import.meta.url), `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80"><rect width="80" height="80" rx="23" fill="#073c46"/><path d="M17 40 8 26V54Z" fill="#d7ef83"/><ellipse cx="39" cy="40" rx="24" ry="17" fill="#d7ef83"/><circle cx="50" cy="35" r="4" fill="#073c46"/><path d="M40 21 34 14 25 25" fill="#f69972"/><circle cx="65" cy="17" r="4" fill="none" stroke="#92d8ce" stroke-width="2"/><circle cx="70" cy="7" r="2" fill="#92d8ce"/></svg>`);
-console.log('Created four original fish sprites and the game icon.');
+writeFishTurnSheets();
+console.log('Created four fish sprites, their turning poses and the game icon.');

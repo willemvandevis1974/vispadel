@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import Ball from '../js/Ball.js';
 import Court from '../js/Court.js';
 import PhysicsWorld from '../js/PhysicsWorld.js';
-import Settings from '../js/Settings.js';
 
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} != ${b}`);
 function flight(speed) {
@@ -14,19 +13,6 @@ function flight(speed) {
   const physics = new PhysicsWorld(new Court());
   return { ball, events, physics, step: dt => physics.step(ball, rules, dt) };
 }
-
-test('ball speed persists, restores the original pace, and rejects invalid stored and runtime values', () => {
-  let saved = '{}';
-  const storage = { getItem: () => saved, setItem: (key, value) => { saved = value; } };
-  const settings = new Settings(storage); assert.equal(settings.get('ballSpeed'), 1);
-  for (const speed of [.75, 1.25, 1.5, 2, 1]) {
-    settings.set('ballSpeed', speed); assert.equal(new Settings(storage).get('ballSpeed'), speed);
-  }
-  for (const speed of [.74, 2.01, NaN, Infinity, '1.5', null]) {
-    settings.set('ballSpeed', speed); assert.equal(settings.get('ballSpeed'), 1);
-    saved = JSON.stringify({ ballSpeed: speed }); assert.equal(new Settings(storage).get('ballSpeed'), 1);
-  }
-});
 
 test('faster and slower balls follow the same floor and glass path in proportionally less or more real time', () => {
   const normal = flight(1);

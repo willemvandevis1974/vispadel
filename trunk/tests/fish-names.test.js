@@ -1,24 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import FishNames from '../js/FishNames.js';
-import MathUtils from '../js/MathUtils.js';
+import Settings from '../js/Settings.js';
 
-test('each draw uses distinct names from the twelve requested fish names', () => {
-  const expected = ['WillemVis', 'WillemHoef', 'Wim', 'Francien', 'Rianne', 'Niels',
-    'Pim', 'Pieter', 'Albert', 'Joris', 'Melvin', 'Hans'];
-  assert.deepEqual(FishNames.ALL, expected);
-  const seen = new Set();
-  for (let seed = 1; seed <= 100; seed++) {
-    const roster = FishNames.draw(4, MathUtils.seeded(seed));
-    assert.equal(roster.length, 4);
-    assert.equal(new Set(roster).size, 4);
-    for (const name of roster) { assert.ok(expected.includes(name)); seen.add(name); }
+test('a player name is optional in existing settings and persists across reloads', () => {
+  const saved = new Map([['deep-court.settings.v1', JSON.stringify({ playerSide: 'left' })]]);
+  const storage = { getItem: key => saved.get(key), setItem: (key, value) => saved.set(key, value) };
+  const settings = new Settings(storage);
+  assert.equal(settings.get('playerName'), '');
+  settings.set('playerName', '  Marée Bleue  ');
+  const reloaded = new Settings(storage);
+  assert.equal(reloaded.get('playerName'), 'Marée Bleue');
+  assert.equal(reloaded.get('playerSide'), 'left');
+
+  for (const invalid of [42, 'x'.repeat(Settings.PLAYER_NAME_LIMIT + 1), 'First\nLast']) {
+    reloaded.set('playerName', invalid);
+    assert.equal(reloaded.get('playerName'), 'Marée Bleue');
   }
-  assert.equal(seen.size, 12);
-  assert.deepEqual(FishNames.ALL, expected, 'Drawing names must leave the pool intact.');
-});
-
-test('a full roster uses every available name exactly once and rejects oversized rosters', () => {
-  assert.deepEqual(FishNames.draw(12, MathUtils.seeded(42)).sort(), [...FishNames.ALL].sort());
-  assert.throws(() => FishNames.draw(13), RangeError);
+  reloaded.set('playerName', '   ');
+  assert.equal(new Settings(storage).get('playerName'), '');
 });
