@@ -12,11 +12,11 @@ import KeyboardController from '../js/KeyboardController.js';
 import Player from '../js/Player.js';
 
 test('keyboard crosscourt lobs from wide positions bounce deep in the opposite lane', () => {
-  for (const end of [-1, 1]) for (const keepNear of [false, true]) for (const side of [-1, 1]) {
+  for (const end of [-1, 1]) for (const side of [-1, 1]) {
     for (const assistance of ['precise', 'balanced']) for (const width of [2.5, 4.2]) {
       for (const depth of [3, 7, 9.5]) for (const height of [.6, 2.4]) {
         globalThis.window = new EventTarget(); globalThis.document = new EventTarget();
-        const view = new CourtView(); view.update(keepNear, end);
+        const view = new CourtView(); view.update(end);
         const input = new InputManager(() => {}, () => {}, () => true, view);
         const controller = new KeyboardController(input);
         const player = new Player({ id: 0, team: 0, lane: side, name: 'Test', sprite: 'pip', controller });
@@ -43,7 +43,7 @@ test('keyboard crosscourt lobs from wide positions bounce deep in the opposite l
           rules.hit(player, ball, shot.name); ball.launch(shot.velocity, shot.spin);
           const physics = new PhysicsWorld(court, (type, point) => events.push({ type, ...point }));
           for (let i = 0; i < 600 && !rules.result && !events.length; i++) physics.step(ball, rules, 1 / 120);
-          const diagnostic = JSON.stringify({ end, keepNear, side, assistance, width, depth, height, events, result: rules.result });
+          const diagnostic = JSON.stringify({ end, side, assistance, width, depth, height, events, result: rules.result });
           assert.equal(events[0]?.type, 'bounce', diagnostic);
           assert.ok(events[0].x * side < -2.5, diagnostic);
           assert.ok(events[0].y * end < -7 && Math.abs(events[0].y) < Court.HALF_LENGTH, diagnostic);
@@ -69,11 +69,11 @@ test('lob lateral aim is gradual through a full backward diagonal and stays stra
 });
 
 test('keyboard lobs can go long from forward positions, while less power and back-glass lobs bounce legally', () => {
-  for (const end of [-1, 1]) for (const keepNear of [false, true]) {
+  for (const end of [-1, 1]) {
     for (const assistance of ['precise', 'balanced']) for (const depth of [2, 5, 7, 9.5]) {
       for (const charge of [.6, 1]) for (const diagonal of [false, true]) {
         globalThis.window = new EventTarget(); globalThis.document = new EventTarget();
-        const view = new CourtView(); view.update(keepNear, end);
+        const view = new CourtView(); view.update(end);
         const input = new InputManager(() => {}, () => {}, () => true, view);
         const controller = new KeyboardController(input);
         const player = new Player({ id: 0, team: 0, lane: 1, name: 'Test', sprite: 'pip', controller });
@@ -100,7 +100,7 @@ test('keyboard lobs can go long from forward positions, while less power and bac
           rules.hit(player, ball, shot.name); ball.launch(shot.velocity, shot.spin);
           const physics = new PhysicsWorld(court, (type, point) => events.push({ type, ...point }));
           for (let i = 0; i < 600 && !rules.result && !events.length; i++) physics.step(ball, rules, 1 / 120);
-          const diagnostic = JSON.stringify({ end, keepNear, assistance, depth, charge, diagonal, events, result: rules.result });
+          const diagnostic = JSON.stringify({ end, assistance, depth, charge, diagonal, events, result: rules.result });
           if (charge === 1 && depth < 8) {
             assert.equal(rules.result?.winner, 1, diagnostic);
             assert.equal(rules.landed, false, diagnostic);

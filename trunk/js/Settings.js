@@ -7,7 +7,7 @@ const PRESETS = Object.freeze({
 
 export default class Settings {
   static PLAYER_NAME_LIMIT = 24;
-  #values = { mode: 'arcade', difficulty: 'easy', playerName: '', playerSide: 'right', keepNear: false, sound: true, volume: 0.65 };
+  #values = { mode: 'arcade', difficulty: 'easy', playerName: '', playerSide: 'right', firstPerson: false, sound: true, volume: 0.65 };
   #listeners = new Set();
   #storage;
   constructor(storage = globalThis.localStorage) {
@@ -38,6 +38,6 @@ export default class Settings {
     if (key === 'playerName') return typeof value === 'string' && value.length <= Settings.PLAYER_NAME_LIMIT && !/[\r\n]/.test(value);
     if (key === 'playerSide') return ['left', 'right'].includes(value);
     if (key === 'volume') return Number.isFinite(value) && value >= 0 && value <= 1;
-    return ['sound', 'keepNear'].includes(key) && typeof value === 'boolean';
+    return ['sound', 'firstPerson'].includes(key) && typeof value === 'boolean';
   }
 }

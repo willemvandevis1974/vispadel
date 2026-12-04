@@ -17,7 +17,7 @@ export default class KeyboardController extends PlayerController {
     return intent && { ...intent, approach: this.#approach };
   }
   sample(context, dt) {
-    const command = this.#input.poll(dt, context.end, context.phase === 'serve' && context.server === context.player.id);
+    const command = this.#input.poll(dt, context.end, context.phase === 'serve' && context.server === context.player.id, context.movementView);
     if (command.planted && !this.#preparing) {
       // Capture before Player.update applies Space's immediate stop. This also
       // handles a tap pressed and released between two simulation ticks.

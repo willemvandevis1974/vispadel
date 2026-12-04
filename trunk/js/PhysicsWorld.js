@@ -81,7 +81,7 @@ export default class PhysicsWorld {
         const contact = { x, y: 0, z };
         if (rules) {
           rules.net(contact);
-          this.#onEvent('net', contact);
+          this.#onEvent('net', contact, Math.abs(v.y));
         }
         if (z > this.#court.netHeight(x) - 0.035) {
           // A tape clip may still fall into the correct service box: defer a let ruling.
@@ -92,12 +92,13 @@ export default class PhysicsWorld {
       }
     }
     if (p.z <= Court.BALL_RADIUS && v.z < 0) {
+      const impactSpeed = -v.z;
       const t = (old.z - Court.BALL_RADIUS) / (old.z - p.z);
       const x = old.x + (p.x - old.x) * t, y = old.y + (p.y - old.y) * t;
       rules?.floor(x, y);
       p.z = Court.BALL_RADIUS + (Court.BALL_RADIUS - p.z) * 0.72;
       v = PhysicsWorld.floorRebound(v, ball.spin);
-      if (rules) this.#onEvent('bounce', { x, y, z: Court.BALL_RADIUS });
+      if (rules) this.#onEvent('bounce', { x, y, z: Court.BALL_RADIUS }, impactSpeed);
       ball.collide(p, v, true);
     }
     for (const axis of ['x', 'y']) {
@@ -116,12 +117,13 @@ export default class PhysicsWorld {
       }
       rules?.wall(p.x, p.y, wall.material, { position, axis, ...wall });
       p[axis] = sign * (2 * (limit - Court.BALL_RADIUS) - Math.abs(p[axis]));
-      v[axis] = -sign * Math.abs(v[axis]) * (wall.material === 'glass' ? PhysicsWorld.GLASS_RESTITUTION : 0.53);
+      const impactSpeed = Math.abs(v[axis]);
+      v[axis] = -sign * impactSpeed * (wall.material === 'glass' ? PhysicsWorld.GLASS_RESTITUTION : 0.53);
       v.z *= wall.material === 'glass' ? PhysicsWorld.GLASS_VERTICAL_RESTITUTION : 0.75;
       if (rules) {
         const deflected = wall.material === 'fence' && this.#fence.apply(v, axis);
         ball.recordRebound(wall.material, axis, deflected);
-        this.#onEvent(wall.material, { ...p, axis, deflected });
+        this.#onEvent(wall.material, { ...p, axis, deflected }, impactSpeed);
       }
     }
     ball.advance(p, v, elapsed, dt);

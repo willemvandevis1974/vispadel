@@ -68,11 +68,11 @@ test('settings validate persisted values and safely tolerate blocked storage',()
   settings.set('difficulty','medium');assert.equal(settings.get('difficulty'),'medium');settings.set('mode','bad');assert.equal(settings.get('mode'),'arcade');
 });
 test('retired preferences are ignored when loading and saving',()=>{
-  const retired={stopToAim:false,camera:'fixed',assistance:'precise',aiDifficulty:'hard',ballSpeed:1.75,bodyHits:true};
-  let saved=JSON.stringify({...retired,keepNear:true});
+  const retired={stopToAim:false,camera:'fixed',assistance:'precise',aiDifficulty:'hard',ballSpeed:1.75,bodyHits:true,keepNear:false};
+  let saved=JSON.stringify(retired);
   const storage={getItem:()=>saved,setItem:(_key,value)=>{saved=value;}};
   const settings=new Settings(storage);
-  assert.equal(settings.get('difficulty'),'easy');assert.equal(settings.get('keepNear'),true);
+  assert.equal(settings.get('difficulty'),'easy');assert.equal(settings.get('keepNear'),undefined);
   for(const [key,value] of Object.entries(retired)){
     settings.set(key,value);assert.equal(settings.get(key),undefined);
   }

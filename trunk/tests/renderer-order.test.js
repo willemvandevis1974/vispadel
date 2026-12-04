@@ -32,7 +32,7 @@ function scene(localY, ballY, x = 0, receiving = null) {
   }, { get: (object, key) => object[key] ?? (() => {}) });
   const canvas = { clientWidth: 1440, clientHeight: 768, getContext: () => ctx };
   const particles = { update() {}, drawAmbient() {}, drawWorld() {} };
-  const view=new CourtView();view.update(receiving?.keepNear,receiving?.end??-1);
+  const view=new CourtView();view.update(receiving?.end??-1);
   const renderer = new Renderer(canvas, new Camera(view), particles), ball = new Ball();
   ball.place(receiving?.ballX ?? x, ballY, receiving?.ballZ ?? .3);
   const player = (id, y, sprite) => ({ id, x, y, sprite, name: sprite, team: id,
@@ -48,19 +48,19 @@ function scene(localY, ballY, x = 0, receiving = null) {
 }
 
 test('the reversed view keeps near-side fish in front of the net and forehand receivers facing inward',()=>{
-  const calls=scene(.38,-6,0,{end:1,keepNear:true,service:false});
+  const calls=scene(.38,-6,0,{end:1,service:false});
   assert.ok(calls.indexOf('coral.svg')<calls.indexOf('net-mesh'));
   assert.ok(calls.indexOf('pip.svg')>calls.lastIndexOf('net-tape'));
-  const receiver=scene(7.95,-8,-2.35,{end:1,keepNear:true,lane:1,ballX:4});
+  const receiver=scene(7.95,-8,-2.35,{end:1,lane:1,ballX:4});
   assert.ok(receiver.includes('pip.svg-facing:1'));assert.ok(receiver.includes('pip.svg-racket:1'));
 });
 
 test('aim labels show the expected stroke before contact and render above fish and net', () => {
-  for (const end of [-1, 1]) for (const keepNear of [false, true]) {
+  for (const end of [-1, 1]) {
     for (const [type, charge, stroke] of [['attack', .1, 'VÍBORA'], ['attack', .3, 'RULO'], ['attack', .6, 'SMASH'],
       ['neutral', .6, 'BANDEJA'], ['defense', .6, 'LOB']]) {
       const aim = { type, charge, aim: { x: Math.SQRT1_2, y: (type === 'defense' ? end : -end) * Math.SQRT1_2 } };
-      const calls = scene(end * 5, end * 2, 0, { end, keepNear, service: false, ballZ: 2.3, aim });
+      const calls = scene(end * 5, end * 2, 0, { end, service: false, ballZ: 2.3, aim });
       const label = calls.indexOf(`text:${type.toUpperCase()} · ${stroke}`);
       assert.ok(label >= 0, JSON.stringify(calls));
       assert.ok(label > calls.lastIndexOf('net-tape') && label > calls.indexOf('pip.svg'), JSON.stringify(calls));
@@ -92,14 +92,14 @@ test('a low ball crossing the net switches between being behind the mesh and in 
 test('forehand-side receivers keep an open forehand toward the net at both ends throughout a serve', () => {
   for (const end of [-1, 1]) for (const phase of ['serve', 'rally']) for (const ballX of [-4, 4]) {
     const calls = scene(end * 7.95, -end * 8, -end * 2.35, { end, phase, ballX, lane: 1 });
-    assert.ok(calls.includes(`pip.svg-facing:${-end}`), JSON.stringify({ end, phase, ballX, calls }));
-    assert.ok(calls.includes(`pip.svg-racket:${-end}`), JSON.stringify(calls));
+    assert.ok(calls.includes(`pip.svg-facing:1`), JSON.stringify({ end, phase, ballX, calls }));
+    assert.ok(calls.includes(`pip.svg-racket:1`), JSON.stringify(calls));
   }
 });
 
 test('backhand receivers still reach across the body and ordinary rally facing still follows the ball', () => {
   for (const end of [-1, 1]) for (const ballX of [-4, 4]) {
-    const x = end * 2.35, facing = ballX > x ? 1 : -1;
+    const x = end * 2.35, facing = (ballX > x ? 1 : -1) * -end;
     const backhand = scene(end * 7.95, -end * 8, x, { end, ballX, lane: -1 });
     assert.ok(backhand.includes(`pip.svg-facing:${facing}`));
     assert.ok(backhand.includes(`pip.svg-racket:${-facing}`));

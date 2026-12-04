@@ -7,7 +7,7 @@ export default class InterceptionPlanner {
   static GLASS_SETTLE_TIME = .12;
 
   choose(players, path, ball, end) {
-    let best = null;
+    let best = null, bestReachable = null;
     const incoming = ball.velocity.y * end > 0;
     const velocity = ball.actualVelocity ?? ball.velocity;
     const fast = Math.hypot(velocity.x, velocity.y) >= InterceptionPlanner.GLASS_SPEED;
@@ -24,13 +24,16 @@ export default class InterceptionPlanner {
           point.time + .08 <= lastTime && point.z >= .35 && point.z <= 2.4 && point.fenceContacts === 0);
         if (rebound) sample = rebound;
       }
+      const canReach = Boolean(sample);
       if (!sample) sample = coverage.findLast(point => point.z < 2.7 && point.z > .1);
       if (!sample) continue;
       const cost = sample.time + MathUtils.distance(player, sample) * .1 + (sample.x * laneSign >= 0 ? 0 : .45);
-      if (!best || cost < best.cost) best = { chaser: player.id, intercept: sample, cost,
-        waitForBackGlass: ai && reachable.includes(sample) && sample.backGlassContacts > 0 };
+      const plan = { chaser: player.id, intercept: sample, cost,
+        waitForBackGlass: ai && canReach && sample.backGlassContacts > 0 };
+      if (!best || cost < best.cost) best = plan;
+      if (canReach && !sample.wallBeforeLanding && (!bestReachable || cost < bestReachable.cost)) bestReachable = plan;
     }
-    return best;
+    return best && { ...best, bestReachable };
   }
 
   #stance(player, point, end) {

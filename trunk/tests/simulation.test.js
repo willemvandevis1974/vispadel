@@ -47,26 +47,34 @@ test('four AI players sustain legal rallies, return glass rebounds, and keep bot
   console.log('AI integration:',JSON.stringify({stats:game.stats,glassReturns,calls:calls.map(call=>call.reason),shots:[...shotNames]}));
   game.dispose();
 });
-test('a short AI return that bounces on its own side names the opponent in the point popup', t => {
-  t.mock.method(Math, 'random', MathUtils.seeded(6));
-  const { game, settings, advance } = harness();
-  settings.set('difficulty', 'medium');
-  game.setController(0, new AIController(6 * 124));
+function replayOpponentReturn({ game, key, advance }, stroke, start, target, flightTime) {
   game.start();
+  key('keydown', 'Space'); advance(.05); key('keyup', 'Space'); advance(.85);
+  assert.equal(game.phase, 'rally');
+  for (const player of game.players) game.setController(player.id, new RemoteController());
+  const receiver = game.players[3];
+  game.rules.beginServe(game.players[0], 2.5, receiver.id);
+  assert.equal(game.rules.floor(-2.5, 4), null);
+  game.ball.place(start.x, start.y, start.z);
+  assert.equal(game.rules.hit(receiver, game.ball, stroke), null);
+  game.ball.launch(PhysicsWorld.solve(start, target, flightTime));
+}
+
+test('a short opponent return that bounces on its own side names the opponent in the point message', () => {
+  const fixture = harness(), { game, advance } = fixture;
   const points = [];
   game.on('point', event => {
-    const shot = game.lastShot;
-    if (shot?.playerId === 3 && shot.name === 'Chiquita' && shot.contactError === 'lost-lift') {
-      points.push({ team: event.team, detail: game.message.detail,
-        bounceY: game.ball.y, opponentEnd: game.score.end(1) });
-    }
+    points.push({ team: event.team, reason: event.reason, detail: game.message.detail,
+      bounceY: game.rules.call.position.y, opponentEnd: game.score.end(1) });
   });
   try {
-    advance(80);
+    replayOpponentReturn(fixture, 'Chiquita', { x: 1.1, y: 1.6, z: .7 }, { x: 1.1, y: .5, z: .032 }, .45);
+    advance(.6);
     assert.equal(points.length, 1, JSON.stringify(points));
     const [point] = points;
     assert.ok(point.bounceY * point.opponentEnd > 0 && Math.abs(point.bounceY) < 1);
     assert.equal(point.team, 0);
+    assert.equal(point.reason, RallyRules.OWN_SIDE_BOUNCE);
     assert.equal(point.detail, 'Opponent’s shot bounced on their side');
   } finally { game.dispose(); }
 });
@@ -202,7 +210,7 @@ test('switching difficulty reaches the next real AI contacts without restarting 
 });
 test('near-side view follows real changes of ends between points in Arcade and Match',()=>{
   for(const mode of ['arcade','match']){
-    const {game,settings,key,advance}=harness();settings.set('keepNear',true);game.start(mode);
+    const {game,key,advance}=harness();game.start(mode);
     key('keydown','Space');advance(.05);key('keyup','Space');advance(.85);
     for(let i=0;i<(mode==='arcade'?5:3);i++)game.score.award(0);
     const y=game.players[0].y;
@@ -216,23 +224,23 @@ test('near-side view follows real changes of ends between points in Arcade and M
     game.dispose();
   }
 });
-test('phones keep the human near after changing ends without changing the desktop view preference',()=>{
+test('desktop and phone views both keep the human near after changing ends',()=>{
   for(const touch of [false,true]){
-    const {game,settings,key,advance}=harness({width:390,height:844,touch});
+    const {game,key,advance}=harness({width:390,height:844,touch});
     game.start();key('keydown','Space');advance(.05);key('keyup','Space');advance(.85);
     assert.equal(game.phase,'rally');game.ball.stop();
-    assert.equal(game.phoneLayout,touch);assert.equal(settings.get('keepNear'),false);
+    assert.equal(game.phoneLayout,touch);
     for(let i=0;i<6;i++)game.score.award(i%2);
     for(const player of game.players)player.place(player.lane*2.35,game.score.end(player.team)*7);
     advance(.05);
-    assert.equal(game.score.end(0),1);assert.equal(game.viewSign,touch?-1:1);
-    assert.equal(game.keepTeamNear,touch);assert.equal(settings.get('keepNear'),false);
+    assert.equal(game.score.end(0),1);assert.equal(game.viewSign,-1);
+    assert.ok(game.players[0].y*game.viewSign<0);
     key('keydown','Space');key('keydown','ArrowUp');advance(.1);
-    assert.equal(game.input.preview(1).type,touch?'attack':'defense');game.dispose();
+    assert.equal(game.input.preview(1).type,'attack');game.dispose();
   }
 });
-test('near view keeps keyboard movement and shot aim screen-relative and can be switched off without moving the fish',()=>{
-  const {game,settings,key,advance}=harness();settings.set('keepNear',true);game.start();
+test('near view keeps keyboard movement and shot aim screen-relative after changing ends',()=>{
+  const {game,key,advance}=harness();game.start();
   key('keydown','Space');advance(.05);key('keyup','Space');advance(.85);game.ball.place(0,0,4);
   for(let i=0;i<6;i++)game.score.award(i%2);
   for(const player of game.players)player.place(player.lane*2.35,game.score.end(player.team)*7);
@@ -242,10 +250,6 @@ test('near view keeps keyboard movement and shot aim screen-relative and can be 
   assert.ok(player.y<before.y&&player.x<before.x);
   key('keydown','Space');advance(.2);assert.equal(game.input.preview(1).type,'attack');
   key('keyup','Space');advance(.05);assert.ok(player.pending?.aim.x<0&&player.pending?.aim.y<0);
-  const position={x:player.x,y:player.y},points=game.score.points;
-  settings.set('keepNear',false);assert.equal(game.viewSign,1);assert.equal(game.input.charge,0);assert.equal(player.pending,null);
-  assert.deepEqual({x:player.x,y:player.y},position);assert.deepEqual(game.score.points,points);
-  settings.set('keepNear',true);assert.equal(game.viewSign,-1);
   game.dispose();
 });
 test('player locator restarts when players actually change ends, freezes on pause and resets for a new game',()=>{
@@ -331,9 +335,9 @@ test('AI partners keep their lane and servers recover after alternating service 
   });
   assert.ok(recovered.size>=2&&boxes.size===2,JSON.stringify({recovered:[...recovered],boxes:[...boxes],snapshot:game.snapshot()}));game.dispose();
 });
-test('a running backward tap stops immediately and returns a weak ball through own glass at both ends and views',()=>{
-  for(const end of [-1,1])for(const keepNear of [false,true])for(const assistance of ['precise','balanced']){
-    const {game,advance,key,settings}=harness();settings.set('keepNear',keepNear);settings.set('difficulty',assistance==='precise'?'extreme':'easy');game.start();
+test('a running backward tap stops immediately and returns a weak ball through own glass at both ends',()=>{
+  for(const end of [-1,1])for(const assistance of ['precise','balanced']){
+    const {game,advance,key,settings}=harness();settings.set('difficulty',assistance==='precise'?'extreme':'easy');game.start();
     key('keydown','Space');advance(.05);key('keyup','Space');advance(.85);
     assert.equal(game.phase,'rally');game.ball.stop();
     if(end===1)for(let i=0;i<6;i++)game.score.award(i%2);
@@ -359,18 +363,18 @@ test('a running backward tap stops immediately and returns a weak ball through o
     AudioManager.prototype.play=name=>sounds.push(name);
     try { key('keyup','Space');advance(.05);key('keyup',backward); }
     finally { AudioManager.prototype.play=play; }
-    assert.deepEqual(sounds.filter(name=>['boast','racket'].includes(name)),['boast'],'A confirmed boast plays its distinct contact sound exactly once.');
-    assert.ok(wallShot,JSON.stringify({end,keepNear,assistance,snapshot:game.snapshot()}));
+    assert.deepEqual(sounds.filter(name=>['boast','racket','defense'].includes(name)),['boast'],'A confirmed boast plays its distinct contact sound exactly once.');
+    assert.ok(wallShot,JSON.stringify({end,assistance,snapshot:game.snapshot()}));
     advance(2,()=>{
       if(game.rules.lastTeam===0){glass ||= game.rules.glassContacts>0;crossed ||= game.ball.y*end<0;}
     });
-    assert.ok(glass&&crossed,JSON.stringify({end,keepNear,assistance,glass,crossed,snapshot:game.snapshot()}));game.dispose();
+    assert.ok(glass&&crossed,JSON.stringify({end,assistance,glass,crossed,snapshot:game.snapshot()}));game.dispose();
   }
 });
-test('sidewall boasts use real Space aiming, preview and distinct sound with active defenders at either end and view',()=>{
-  for(const end of [-1,1])for(const side of [-1,1])for(const keepNear of [false,true]){
+test('sidewall boasts use real Space aiming, preview and distinct sound with active defenders at either end',()=>{
+  for(const end of [-1,1])for(const side of [-1,1]){
     for(const assistance of ['precise','balanced'])for(const [type,trajectory] of [['attack','Flat'],['neutral','Neutral'],['defense','Lob']]){
-      const {game,advance,key,settings}=harness();settings.set('keepNear',keepNear);settings.set('difficulty',assistance==='precise'?'extreme':'easy');game.start();
+      const {game,advance,key,settings}=harness();settings.set('difficulty',assistance==='precise'?'extreme':'easy');game.start();
       try{
         key('keydown','Space');advance(.05);key('keyup','Space');advance(.85);assert.equal(game.phase,'rally');game.ball.stop();
         if(end===1)for(let i=0;i<6;i++)game.score.award(i%2);
@@ -393,9 +397,9 @@ test('sidewall boasts use real Space aiming, preview and distinct sound with act
         try{key('keyup','Space');advance(.05);}
         finally{AudioManager.prototype.play=play;}
         key('keyup',sideKey);if(direction)key('keyup',depthKey);
-        const diagnostic=()=>JSON.stringify({end,side,keepNear,assistance,type,snapshot:game.snapshot()});
+        const diagnostic=()=>JSON.stringify({end,side,assistance,type,snapshot:game.snapshot()});
         assert.equal(hit?.name,'Sidewall boast',diagnostic());assert.equal(hit.family,type);
-        assert.deepEqual(sounds.filter(name=>['sidewall-boast','boast','racket','smash'].includes(name)),['sidewall-boast']);
+        assert.deepEqual(sounds.filter(name=>['sidewall-boast','boast','racket','defense','smash'].includes(name)),['sidewall-boast']);
         let glass=game.rules.glassContacts>0,crossed=false;
         advance(2,()=>{if(game.rules.lastTeam===0){glass ||= game.rules.glassContacts>0;crossed ||= game.ball.y*end<0;}});
         assert.ok(glass&&crossed,diagnostic());
@@ -405,9 +409,9 @@ test('sidewall boasts use real Space aiming, preview and distinct sound with act
   }
 });
 test('slightly early Space releases wait for a moving ball to enter the 60 cm sidewall zone',()=>{
-  for(const end of [-1,1])for(const side of [-1,1])for(const keepNear of [false,true]){
+  for(const end of [-1,1])for(const side of [-1,1]){
     for(const assistance of ['precise','balanced'])for(const type of ['attack','neutral','defense']){
-      const {game,advance,key,settings}=harness();settings.set('keepNear',keepNear);settings.set('difficulty',assistance==='precise'?'extreme':'easy');game.start();
+      const {game,advance,key,settings}=harness();settings.set('difficulty',assistance==='precise'?'extreme':'easy');game.start();
       try{
         key('keydown','Space');advance(.05);key('keyup','Space');advance(.85);game.ball.stop();
         if(end===1)for(let i=0;i<6;i++)game.score.award(i%2);
@@ -425,7 +429,7 @@ test('slightly early Space releases wait for a moving ball to enter the 60 cm si
         assert.equal(ChargeIndicator.state(game).label,'SIDE GLASS','The cue appears in time for an early release.');
         const hits=[];game.on('hit',shot=>{if(shot.playerId===0)hits.push({...shot,contact:game.ball.position});});
         key('keyup','Space');key('keyup',sideKey);if(direction)key('keyup',depthKey);advance(.25);
-        const diagnostic=JSON.stringify({end,side,keepNear,assistance,type,hits,snapshot:game.snapshot()});
+        const diagnostic=JSON.stringify({end,side,assistance,type,hits,snapshot:game.snapshot()});
         assert.equal(hits.length,1,diagnostic);assert.equal(hits[0].name,'Sidewall boast',diagnostic);
         assert.equal(hits[0].family,type,diagnostic);assert.ok(Math.abs(hits[0].contact.x)>=4.4,diagnostic);
       }finally{game.dispose();}
@@ -440,11 +444,14 @@ test('directional Space produces the selected strokes through the real game loop
     const {game,advance,key}=harness();game.start();
     key('keydown','Space');advance(.05);key('keyup','Space');advance(.85);assert.equal(game.phase,'rally');
     game.ball.stop();
-    if(end===1)for(let i=0;i<6;i++)game.score.award(i%2);
+    if(end===1){
+      for(let i=0;i<6;i++)game.score.award(i%2);
+      advance(.05);
+    }
     assert.equal(game.score.end(0),end);
     for(const player of game.players)player.place(player.id===0?0:(player.lane*2.5),game.score.end(player.team)*(player.id===0?5:8.5));
     const player=game.players[0],before=player.y;
-    const arrow=direction>0?'ArrowUp':'ArrowDown';
+    const arrow=direction*end<0?'ArrowUp':'ArrowDown';
     if(direction)key('keydown',arrow);key('keydown','Space');advance(.6);
     assert.equal(player.y,before,'Space preparation must freeze movement.');
     game.rules.beginServe({id:2,team:1},-2.5,0);game.rules.floor(.72,end*5);
@@ -454,7 +461,8 @@ test('directional Space produces the selected strokes through the real game loop
     AudioManager.prototype.play=name=>sounds.push(name);
     try { key('keyup','Space');advance(.25);if(direction)key('keyup',arrow); }
     finally { AudioManager.prototype.play=play; }
-    assert.ok(sounds.includes(name === 'Smash' ? 'smash' : 'racket'));assert.ok(!sounds.includes('boast'),'These strokes must not use the boast contact sound.');
+    assert.deepEqual(sounds.filter(sound=>['racket','defense','smash','boast','sidewall-boast'].includes(sound)),
+      [name === 'Smash' ? 'smash' : family === 'defense' ? 'defense' : 'racket']);
     assert.equal(hit?.name,name,JSON.stringify({end,direction,snapshot:game.snapshot()}));assert.equal(hit.family,family);
     game.dispose();
   }
@@ -466,8 +474,8 @@ test('a short diagonal Space hold sends midcourt Rulos past active easy defender
     if(tracking?.human&&!tracking.replied&&name==='fence')tracking.fence=true;
   });
   const totals={shots:0,fence:0,returns:0,winners:0};
-  for(const end of [-1,1])for(const side of [-1,1])for(const keepNear of [false,true]){
-    const {game,advance,key,settings}=harness();settings.set('keepNear',keepNear);game.start();
+  for(const end of [-1,1])for(const side of [-1,1]){
+    const {game,advance,key}=harness();game.start();
     try{
       key('keydown','Space');advance(.05);key('keyup','Space');advance(.85);game.ball.stop();
       if(end===1)for(let i=0;i<6;i++)game.score.award(i%2);
@@ -489,9 +497,9 @@ test('a short diagonal Space hold sends midcourt Rulos past active easy defender
       game.on('point',result=>{point=result;});
       key('keydown','Space');key('keydown',forward);key('keydown',sideways);advance(.3);
       assert.equal(player.y,end*5);assert.equal(player.speed,0);
-      assert.equal(ChargeIndicator.state(game)?.ruloReady,true,JSON.stringify({end,side,keepNear,point,snapshot:game.snapshot()}));
+      assert.equal(ChargeIndicator.state(game)?.ruloReady,true,JSON.stringify({end,side,point,snapshot:game.snapshot()}));
       key('keyup','Space');key('keyup',forward);key('keyup',sideways);advance(.05);
-      const diagnostic=()=>JSON.stringify({end,side,keepNear,human,reply,point,snapshot:game.snapshot()});
+      const diagnostic=()=>JSON.stringify({end,side,human,reply,point,snapshot:game.snapshot()});
       assert.equal(human?.name,'Rulo',diagnostic());assert.equal(human.family,'attack');
       assert.ok(human.contactHeight>=ShotSelector.HIGH_CONTACT,diagnostic());
       assert.ok(human.velocity.x*side>0&&human.velocity.y*end<0,diagnostic());
@@ -511,14 +519,17 @@ test('keyboard smashes force weak replies while softer overheads allow comfortab
     const {game,advance,key}=harness();game.start();
     try{
       key('keydown','Space');advance(.05);key('keyup','Space');advance(.85);game.ball.stop();
-      if(end===1)for(let i=0;i<6;i++)game.score.award(i%2);
+      if(end===1){
+        for(let i=0;i<6;i++)game.score.award(i%2);
+        advance(.05);
+      }
       game.setController(1,new RemoteController());
       for(const opponent of game.players.slice(2)){
         game.setController(opponent.id,new AIController(seed*31+opponent.id));
         opponent.place(end*opponent.lane*1,-end*3.6);
       }
       game.players[0].place(0,end*2.7);game.players[1].place(-3,end*8.5);
-      if(type==='smash')key('keydown',end===-1?'ArrowUp':'ArrowDown');
+      if(type==='smash')key('keydown','ArrowUp');
       key('keydown','Space');advance(.6);
       game.rules.beginServe({id:0,team:0},2.5,2);game.rules.floor(-2,-end*5);
       game.rules.hit({id:2,team:1},{y:-end*5});
@@ -591,7 +602,10 @@ test('holding Space makes a touching AI partner step aside and leaves the releas
     const {game,settings,advance,key}=harness();settings.set('playerSide',lane===1?'right':'left');game.start();
     key('keydown','Space');advance(.05);key('keyup','Space');advance(.85);
     assert.equal(game.phase,'rally');game.ball.stop();
-    if(end===1)for(let i=0;i<6;i++)game.score.award(i%2);
+    if(end===1){
+      for(let i=0;i<6;i++)game.score.award(i%2);
+      advance(.05);
+    }
     const [player,partner]=game.players,x=-end*partner.lane*2.35;
     player.place(x,end*6.5);partner.place(x,end*6.5);
     game.rules.beginServe({id:2,team:1},-x,0);game.rules.floor(x,end*6.5);
@@ -649,14 +663,17 @@ test('exceptional keyboard smashes near the net physically exit, score and annou
     const {game,advance,key}=harness();game.start();
     key('keydown','Space');advance(.05);key('keyup','Space');advance(.85);
     assert.equal(game.phase,'rally');game.ball.stop();
-    if(end===1)for(let i=0;i<6;i++)game.score.award(i%2);
+    if(end===1){
+      for(let i=0;i<6;i++)game.score.award(i%2);
+      advance(.05);
+    }
     const initial=game.score.points;
     for(const player of game.players){
       if(player.id!==0)game.setController(player.id,new RemoteController());
       player.place(player.id===0?0:player.lane*2.5,game.score.end(player.team)*(player.id===0?.8:8.5));
     }
-    key('keydown',end===-1?'ArrowUp':'ArrowDown');
-    if(side)key('keydown',side===-1?'ArrowLeft':'ArrowRight');
+    key('keydown','ArrowUp');
+    if(side)key('keydown',side*end>0?'ArrowLeft':'ArrowRight');
     key('keydown','Space');advance(.95);
     const player=game.players[0];assert.equal(player.y,end*.8);
     game.rules.beginServe({id:2,team:1},2.5,0);game.rules.floor(-2,end*5);
@@ -680,7 +697,10 @@ test('Easy keyboard overheads finish native AI forehands and lobs with moving ba
     const {game,advance,key}=harness();game.start();
     try{
       key('keydown','Space');advance(.05);key('keyup','Space');advance(.85);game.ball.stop();
-      if(end===1)for(let i=0;i<6;i++)game.score.award(i%2);
+      if(end===1){
+        for(let i=0;i<6;i++)game.score.award(i%2);
+        advance(.05);
+      }
       game.setController(1,new RemoteController());
       const start={x:.72,y:-end*5,z:1.2};
       const sourceBall={...start,position:start,shotId:0};
@@ -694,7 +714,7 @@ test('Easy keyboard overheads finish native AI forehands and lobs with moving ba
       const planned=PhysicsWorld.trajectory(start,incoming.velocity,crossing,incoming.spin).position;
       const player=game.players[0];player.place(planned.x-.72,end*contactDepth);
       for(const opponent of game.players.slice(2))opponent.place(-end*opponent.lane*2.35,-end*5);
-      key('keydown',end===-1?'ArrowUp':'ArrowDown');if(side)key('keydown',side<0?'ArrowLeft':'ArrowRight');
+      key('keydown','ArrowUp');if(side)key('keydown',side*end>0?'ArrowLeft':'ArrowRight');
       key('keydown','Space');advance(.9);
       game.rules.beginServe({id:0,team:0},2.5,2);game.rules.floor(-2,-end*5);
       game.rules.hit({id:2,team:1},{y:start.y});
@@ -758,8 +778,9 @@ test('full power serves automatically once and releasing Space afterward does no
   key('keyup','Space');assert.equal(game.input.poll(.01).shot.charge,1);
   game.dispose();
 });
-test('keyboard serve charge survives release and launches a faster controlled serve',()=>{
-  const speeds=[];
+test('keyboard serve charge survives release and produces a faster, louder controlled serve',t=>{
+  const speeds=[],gains=[];
+  t.mock.method(AudioManager.prototype,'play',(name,x,gain)=>{if(name==='racket')gains.push(gain);});
   for(const charge of [.15,.55]){
     const {game,advance,key}=harness();game.start();advance(.1);
     game.on('hit',shot=>{if(shot.name==='Underhand serve')speeds.push(Math.abs(game.ball.velocity.y));});
@@ -772,6 +793,8 @@ test('keyboard serve charge survives release and launches a faster controlled se
     advance(.5);assert.equal(game.phase,'rally');game.dispose();
   }
   assert.ok(speeds[1]>speeds[0]*1.1,JSON.stringify(speeds));
+  assert.equal(gains.length,2);
+  assert.ok(gains[1]>gains[0]*1.7,JSON.stringify(gains));
 });
 test('holding keyboard serve power keeps the aim fixed and distance increments even through release',()=>{
   for(const horizontal of ['ArrowLeft',null,'ArrowRight'])for(const vertical of ['ArrowUp',null,'ArrowDown']){
@@ -820,15 +843,19 @@ test('keyboard forward and backward select flat or high serves and lock release-
   assert.ok(Math.abs(launches[0].y)>Math.abs(launches[1].y)&&Math.abs(launches[1].y)>Math.abs(launches[2].y));
 });
 
-test('two overcharged keyboard serves produce a second serve and then a double fault',()=>{
+test('two overcharged keyboard serves produce a second serve and then a double fault',t=>{
+  const chimes=[];
+  t.mock.method(AudioManager.prototype,'play',name=>{if(name==='point'||name==='point-loss')chimes.push(name);});
   const {game,advance,key}=harness();game.start();advance(.1);
   const points=[];game.on('point',event=>points.push(event));
   key('keydown','Space');advance(1.05);assert.ok(game.servePreview.overpower>0);
   key('keyup','Space');advance(4.7);
   assert.equal(game.phase,'serve',JSON.stringify(game.snapshot()));
   assert.equal(game.serveAttempt,2);assert.deepEqual(game.score.points,[0,0]);
+  assert.deepEqual(chimes,[]);
   key('keydown','Space');advance(1.05);key('keyup','Space');advance(4.7);
   assert.deepEqual(game.score.points,[0,1],JSON.stringify(game.snapshot()));
+  assert.deepEqual(chimes,['point-loss']);
   assert.equal(points.length,1);assert.equal(points[0].reason,'Double fault');game.dispose();
 });
 test('a keyboard fence serve gives a second chance and an outside-box serve then double faults',()=>{
@@ -919,9 +946,12 @@ test('full-power keyboard lobs go long and award the opponents the point with ac
     try{
       game.start();key('keydown','Space');advance(.05);key('keyup','Space');advance(.85);
       assert.equal(game.phase,'rally');game.ball.stop();
-      if(end===1)for(let i=0;i<6;i++)game.score.award(i%2);
+      if(end===1){
+        for(let i=0;i<6;i++)game.score.award(i%2);
+        advance(.05);
+      }
       game.setController(1,new RemoteController());game.players[0].place(0,end*depth);
-      key('keydown',end===-1?'ArrowDown':'ArrowUp');key('keydown','Space');advance(1.05);
+      key('keydown','ArrowDown');key('keydown','Space');advance(1.05);
       for(const player of game.players.slice(2))player.place(-end*player.lane*2.35,-end*1.2);
       game.rules.beginServe({id:2,team:1},-2.5,0);game.rules.floor(.72,end*depth);
       game.ball.place(.72,end*depth,1);game.ball.launch({x:0,y:0,z:0});
@@ -940,30 +970,26 @@ test('full-power keyboard lobs go long and award the opponents the point with ac
     }finally{game.dispose();}
   }
 });
-test('a wide lob ends the point at the side fence and keeps flying past its exit marker', t => {
-  // Start at the gameplay seed that produces the wide lob with these controllers.
-  t.mock.method(Math, 'random', MathUtils.seeded(1528362291));
+test('a wide lob ends the point at the side fence and keeps flying past its exit marker', () => {
   let markerDrawn = false;
-  const { game, settings, advance } = harness({ canvasMethods: {
+  const fixture = harness({ canvasMethods: {
     setLineDash(pattern) { if (pattern[0] === 3 && pattern[1] === 3) markerDrawn = true; }
   } });
-  settings.set('difficulty', 'hard');
-  game.setController(0, new AIController(5 * 124));
-  game.start();
+  const { game, advance } = fixture;
   const exits = [];
   game.on('point', event => {
     if (event.reason === 'Ball out before a bounce' && event.team === 0) {
       markerDrawn = false;
       exits.push({ ball: game.ball.position, marker: game.rules.call.position,
-        detail: game.message.detail, shot: game.lastShot });
+        detail: game.message.detail });
     }
   });
   try {
-    for (let seconds = 0; seconds < 110 && exits.length === 0; seconds++) advance(1);
+    replayOpponentReturn(fixture, 'Lob', { x: 1.55, y: 3, z: 1.4 }, { x: 5, y: -4.5, z: 3.35 }, .85);
+    advance(.9);
     assert.equal(exits.length, 1, JSON.stringify(exits));
     advance(.9);
-    const [{ ball, marker, detail, shot }] = exits;
-    assert.equal(shot.contactError, 'wide');
+    const [{ ball, marker, detail }] = exits;
     assert.ok(Math.abs(ball.x) > 4.95 && Math.abs(ball.y) > 4 && Math.abs(ball.y) < 5 && ball.z > 3);
     assert.equal(detail, 'Over the side fence before a bounce');
     assert.ok(Math.abs(game.ball.x) > Math.abs(ball.x) + 1, 'The ball moves past the fence after the point.');
@@ -1034,13 +1060,16 @@ test('ordinary diagonal keyboard returns can bounce then hit the mesh from net p
       const session=harness();game=session.game;const {key,advance}=session;game.start();
       key('keydown','Space');advance(.05);key('keyup','Space');advance(.85);
       game.ball.stop();
-      if(end===1)for(let i=0;i<6;i++)game.score.award(i%2);
+      if(end===1){
+        for(let i=0;i<6;i++)game.score.award(i%2);
+        advance(.05);
+      }
       for(const player of game.players){
         if(player.id!==0)game.setController(player.id,new RemoteController());
         player.place(player.id===0?0:player.lane*2.5,game.score.end(player.team)*(player.id===0?3:8.5));
       }
-      key('keydown',end===-1?'ArrowUp':'ArrowDown');
-      key('keydown',side===-1?'ArrowLeft':'ArrowRight');
+      key('keydown','ArrowUp');
+      key('keydown',side*end>0?'ArrowLeft':'ArrowRight');
       key('keydown','Space');advance(.35);
       game.rules.beginServe({id:0,team:0},2.5,2);game.rules.floor(-2,-end*5);
       game.rules.hit({id:2,team:1},{y:-end*5});
@@ -1066,14 +1095,17 @@ test('fence cuts and por tres/cuatro beat active defenders while positioned oppo
         const session=harness();game=session.game;const {settings,key,advance}=session;
         settings.set('difficulty','hard');game.start();
         key('keydown','Space');advance(.05);key('keyup','Space');advance(.85);game.ball.stop();
-        if(end===1)for(let i=0;i<6;i++)game.score.award(i%2);
+        if(end===1){
+          for(let i=0;i<6;i++)game.score.award(i%2);
+          advance(.05);
+        }
         game.setController(1,new RemoteController());
         game.setController(2,new AIController(71));game.setController(3,new AIController(81));
         game.players[0].place(x,end*depth);
         game.rules.beginServe({id:0,team:0},2.5,2);game.rules.floor(-2,-end*5);
         game.rules.hit({id:2,team:1},{y:-end*5});
-        key('keydown',end===-1?'ArrowUp':'ArrowDown');
-        if(side)key('keydown',side===-1?'ArrowLeft':'ArrowRight');
+        key('keydown','ArrowUp');
+        if(side)key('keydown',side*end>0?'ArrowLeft':'ArrowRight');
         key('keydown','Space');advance(kind==='fence'?.35:.8);
         for(const player of game.players.slice(2))player.place(-end*player.lane*2.35,-end*defenderDepth);
         game.ball.place(x+.95,end*depth,kind==='fence'?1.3:2.6);

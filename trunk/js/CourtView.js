@@ -4,8 +4,8 @@ export default class CourtView {
 
   get sign() { return this.#sign; }
 
-  update(keepNear, playerEnd) {
-    const sign = keepNear && playerEnd > 0 ? -1 : 1;
+  update(playerEnd) {
+    const sign = playerEnd > 0 ? -1 : 1;
     const changed = sign !== this.#sign;
     this.#sign = sign;
     return changed;

@@ -16,7 +16,7 @@ function pointer(target, type, pointerId, clientX = 50, clientY = 50) {
 
 function controls(end = -1, rally = true) {
   globalThis.window = new EventTarget(); globalThis.document = new EventTarget();
-  const view = new CourtView(); view.update(true, end);
+  const view = new CourtView(); view.update(end);
   const input = new InputManager(() => {}, () => {}, () => rally, view);
   input.enabled = true;
   const target = () => {

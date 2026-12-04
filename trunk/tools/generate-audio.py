@@ -22,6 +22,10 @@ lib.lame_close.argtypes = [C.c_void_p]
 out = Path(__file__).resolve().parent.parent / 'resources'
 rate = 22050
 rng = random.Random(927)
+point_pitches = {
+    'point': (261.63, 329.63, 392.00),       # C4, E4, G4
+    'point-loss': (392.00, 311.13, 261.63),  # G4, E-flat4, C4
+}
 
 def encode(name, samples):
     state = lib.lame_init()
@@ -42,24 +46,41 @@ def make(name, duration, kind):
     noise = 0
     water_noise = 0
     mesh_noise = 0
-    bubbles = [(rng.uniform(0, duration), rng.uniform(180, 650), rng.uniform(.035, .15)) for _ in range(int(duration * 2.8))]
+    pitches = point_pitches.get(kind)
     for i in range(int(rate * duration)):
         t = i / rate
         noise += .08 * (rng.uniform(-1, 1) - noise)
-        if kind == 'ocean':
-            # A soft wash with rounded bubbles that sit inside the water sound.
-            water_noise += .06 * (noise - water_noise)
-            value = water_noise * .19
-            for start, pitch, decay in bubbles:
-                age = (t - start) % duration
-                if age < .6:
-                    envelope = (1 - math.exp(-age / .035)) * math.exp(-age / decay)
-                    phase = pitch * .55 * age + 80 * age * age
-                    value += .016 * math.sin(math.tau * phase) * envelope
-            value *= min(1, t / .03)
+        if kind == 'bubble':
+            # A single rounded pop with a quickly relaxing pitch.
+            phase = math.tau * (285 * t + 240 * .022 * (1 - math.exp(-t / .022)))
+            envelope = (1 - math.exp(-t / .009)) * math.exp(-t / .045)
+            value = (.23 * math.sin(phase) + .032 * math.sin(phase * 2) + .06 * noise) * envelope
+        elif kind == 'water-stream':
+            # Filtered turbulence that swells gently and then dies away.
+            water_noise += .023 * (noise - water_noise)
+            envelope = math.sin(math.pi * t / duration) ** 2
+            ripple = .8 + .12 * math.sin(math.tau * 3.1 * t) + .08 * math.sin(math.tau * 7.3 * t)
+            value = .68 * (noise - water_noise) * envelope * ripple
+        elif kind == 'fish-pass':
+            # Two soft tail strokes within a quick sweep of water.
+            brightness = .055 + .105 * math.sin(math.pi * t / duration) ** 2
+            mesh_noise += brightness * (rng.uniform(-1, 1) - mesh_noise)
+            water_noise += .038 * (mesh_noise - water_noise)
+            wake = math.sin(math.pi * t / duration) ** 2
+            tail = .22 + .70 * math.exp(-((t - .32) / .12) ** 2) + .52 * math.exp(-((t - .57) / .11) ** 2)
+            value = .68 * (mesh_noise - water_noise) * wake * tail
         else:
-            env = math.exp(-t / (.075 if kind != 'point' else .38))
+            env = math.exp(-t / .075)
             if kind == 'racket': value = (math.sin(math.tau*(145*t+50*t*t))*.52 + noise*.7)*env
+            elif kind == 'defense':
+                # A yielding racket contact followed by a softer, lower bump.
+                value = 0
+                for delay, pitch, strength, decay in [(0, 205, .46, .029), (.047, 146, .24, .024)]:
+                    age = t - delay
+                    if age < 0: continue
+                    phase = pitch * age + 62 * .018 * (1 - math.exp(-age / .018))
+                    envelope = (1 - math.exp(-age / .006)) * math.exp(-age / decay)
+                    value += strength * (math.sin(math.tau * phase) + .18 * noise) * envelope
             elif kind == 'boast':
                 # Two quick, rounded pops: a distinct contact cue below the water filter.
                 value = (math.sin(math.tau*(330*t+1700*t*t))*.40 + noise*.20)*math.exp(-t/.035)
@@ -91,15 +112,22 @@ def make(name, duration, kind):
                 for delay in [.045,.09,.145]:
                     age=t-delay
                     if age>0: value += (noise*.35+math.sin(math.tau*923*age)*.10)*math.exp(-age/.035)
-            elif kind == 'bubble': value = math.sin(math.tau*(220*t+650*t*t))*.25*math.exp(-t/.12)
-            else:
-                value = sum(math.sin(math.tau*freq*t)*.075 for freq in (261.63,329.63,392.0))*env
-                value += math.sin(math.tau*(420*t+210*t*t))*.08*math.exp(-t/.3)
+            elif pitches:
+                value = 0
+                for index, pitch in enumerate(pitches):
+                    age = t - index * .12
+                    if age < 0: continue
+                    decay = .10 if index == len(pitches) - 1 else .043
+                    envelope = (1 - math.exp(-age / .008)) * math.exp(-age / decay)
+                    phase = math.tau * pitch * age
+                    value += .23 * (math.sin(phase) + .20 * math.sin(phase * 2)) * envelope
             value *= min(1, t/(.0008 if kind == 'smash' else .004))
         fade = min(1, (duration-t)/.03)
         result.extend([value*fade, value*fade*(.98+.02*math.sin(t*.8))])
     encode(name, result)
 
-for name, duration in [('ocean', 16), ('racket', .45), ('bounce', .4), ('glass', .6), ('bubble', .55), ('point', 1.25), ('fence', .85), ('boast', .22), ('smash', .3), ('net', .23)]:
+for name, duration in [('bubble', .38), ('water-stream', 1.7), ('fish-pass', .9),
+                       ('racket', .45), ('bounce', .4), ('glass', .6), ('point', 1.25), ('fence', .85),
+                       ('boast', .22), ('smash', .3), ('net', .23), ('defense', .25), ('point-loss', 1.25)]:
     if len(sys.argv) < 3 or sys.argv[2] == name:
         make(name, duration, name)

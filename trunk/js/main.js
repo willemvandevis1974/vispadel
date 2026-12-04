@@ -8,7 +8,7 @@ import GamepadController from './GamepadController.js';
 import RemoteController from './RemoteController.js';
 
 const settings = new Settings();
-const game = new Game(document.querySelector('#court'), settings);
+const game = new Game(document.querySelector('#court'), settings, document.querySelector('#first-person-view'));
 new UI(game, settings);
 
 // A small, intentional host API. Controllers share the same command contract.

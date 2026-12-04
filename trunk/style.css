@@ -76,6 +76,31 @@ a {
   display:block;
   outline:none
 }
+#game-shell.first-person-active {
+  background:radial-gradient(ellipse at 42% 34%,#10505a,#082e3d 56%,#061f2f)
+}
+.first-person-active #court {
+  opacity:0;
+  touch-action:none;
+  user-select:none;
+  cursor:grab
+}
+.first-person-active #court:active { cursor:grabbing }
+#first-person-view {
+  position:absolute;
+  overflow:hidden;
+  pointer-events:none;
+  background:radial-gradient(ellipse at 42% -20%,#2b6870,#164652 48%,#0b303d 90%);
+  border-radius:12px;
+  box-shadow:0 12px 35px #03222a85
+}
+#first-person-view canvas {
+  position:absolute;
+  inset:0;
+  display:block;
+  width:100%;
+  height:100%
+}
 .grain {
   position:absolute;
   inset:0;
@@ -152,25 +177,6 @@ a {
 }
 .muted .sound-off {
   display:block
-}
-.menu-button {
-  display:flex;
-  align-items:center;
-  gap:20px;
-  background:#063e4655;
-  border:1px solid #c9e4cd35;
-  padding:11px 17px;
-  border-radius:5px;
-  font-size:12px;
-  letter-spacing:1.5px;
-  font-weight:700
-}
-.menu-button:hover {
-  background:#c4e5c813
-}
-.menu-button svg {
-  width:20px;
-  height:20px
 }
 .score-wrap {
   position:absolute;
@@ -499,59 +505,6 @@ a {
   letter-spacing:2px;
   color:#9ec0af
 }
-.footer-right {
-  display:flex;
-  align-items:center;
-  gap:20px
-}
-.footer-right>span {
-  font-size:9px;
-  letter-spacing:1.5px;
-  color:#97bbac
-}
-.help-button {
-  background:transparent;
-  border:1px solid #c2dbc84f;
-  border-radius:50%;
-  width:29px;
-  height:29px;
-  font-size:13px
-}
-.help-button:hover {
-  background:#def1bf15
-}
-.control-dock {
-  display:flex;
-  align-items:center;
-  gap:24px;
-  color:#cddfc8
-}
-.control-dock b {
-  font-size:12px;
-  font-weight:500;
-  display:block
-}
-.control-dock small {
-  font-size:10px;
-  display:block;
-  color:#8fb4a5;
-  margin-top:5px
-}
-.movement-control,.hit-control {
-  display:flex;
-  align-items:center;
-  gap:12px
-}
-.key-cluster {
-  display:flex;
-  flex-direction:column;
-  gap:3px;
-  align-items:center
-}
-.key-cluster>span {
-  display:flex;
-  gap:3px
-}
 kbd {
   display:inline-flex;
   align-items:center;
@@ -566,16 +519,6 @@ kbd {
   background:#0b424a66;
   color:#d0e4c7;
   white-space:nowrap
-}
-.key-wide {
-  font-size:9px;
-  width:51px;
-  height:27px
-}
-.control-divider {
-  height:31px;
-  width:1px;
-  background:var(--line)
 }
 .play-hint {
   position:absolute;
@@ -1036,22 +979,9 @@ select option {
   .top-actions {
     gap:5px
   }
-  .menu-button {
-    gap:12px;
-    padding:10px 13px
-  }
   .bottom-bar {
     left:26px;
     right:26px
-  }
-  .control-dock {
-    gap:17px
-  }
-  .control-dock small {
-    font-size:9px
-  }
-  .footer-right>span {
-    display:none
   }
   .score-wrap {
     top:21px
@@ -1077,12 +1007,6 @@ select option {
   }
   .top-actions {
     gap:3px
-  }
-  .menu-button {
-    padding:8px 10px
-  }
-  .menu-button>span {
-    display:none
   }
   .icon-button {
     width:33px;
@@ -1121,21 +1045,6 @@ select option {
     left:20px;
     right:20px;
     bottom:17px
-  }
-  .control-dock {
-    gap:14px
-  }
-  .control-divider,.movement-control {
-    display:none
-  }
-  .hit-control {
-    gap:8px
-  }
-  .control-dock small {
-    font-size:8px
-  }
-  .control-dock b {
-    font-size:11px
   }
   .landing-note {
     font-size:8px;
@@ -1249,9 +1158,6 @@ select option {
     max-width:90%;
     font-size:12px
   }
-  .control-dock {
-    display:none
-  }
   .finish-panel {
     padding:25px
   }
@@ -1271,9 +1177,6 @@ select option {
 @media(pointer:coarse) {
   .touch-controls:not([hidden]) {
     display:flex
-  }
-  .control-dock {
-    display:none!important
   }
   .play-hint {
     bottom:220px
@@ -1476,39 +1379,32 @@ select option {
   scrollbar-width:thin
 }
 .game-tools {
-  left:var(--hud-right,calc(100% - 150px));
-  width:var(--hud-right-width,126px);
-  top:var(--hud-padding,24px);
-  bottom:var(--hud-padding,24px)
+  left:var(--hud-right,calc(100% - 48px));
+  width:var(--hud-right-width,40px);
+  top:var(--hud-padding,24px)
 }
 .game-tools button { pointer-events:auto }
 .game-tools .top-actions {
-  display:grid;
-  grid-template-columns:repeat(2,minmax(0,1fr));
-  justify-items:end;
-  gap:10px 4px;
-  padding:0;
-  flex-shrink:0
-}
-.game-tools .menu-button {
-  grid-column:1 / -1;
-  justify-content:space-between;
-  width:100%;
-  gap:4px;
-  padding:10px;
-  font-size:10px
-}
-.game-tools .footer-right {
   flex-direction:column;
-  align-items:flex-end;
-  gap:14px;
-  margin-top:auto
+  gap:6px;
+  padding:0
 }
-.game-tools .footer-right>span {
-  font-size:8px;
-  line-height:1.8;
-  text-align:right;
-  letter-spacing:1px
+.game-tools .icon-button {
+  width:var(--hud-right-width,40px);
+  height:var(--hud-right-width,40px);
+  background:#063441bb;
+  border-color:#b6dfc428;
+  border-radius:8px
+}
+.game-tools .icon-button:hover { background:#23515b }
+#game-info .rally-count {
+  margin:-8px 0 0;
+  padding:0 6px;
+  color:#bed6c2;
+  font-size:9px;
+  line-height:1.5;
+  letter-spacing:.8px;
+  overflow-wrap:anywhere
 }
 #game-info .score-wrap {
   position:static;
@@ -1559,26 +1455,9 @@ select option {
 #game-info .play-hint small { line-height:1.7 }
 #game-info .shot-feedback strong { font-size:26px }
 #game-info .shot-feedback>span { letter-spacing:1px; line-height:1.6 }
-#game-info .control-dock {
-  display:flex;
-  flex-direction:column;
-  align-items:flex-start;
-  gap:17px;
-  margin-top:auto;
-  padding-top:12px;
-  flex-shrink:0
-}
-#game-info .control-divider { display:none }
-#game-info .movement-control,#game-info .hit-control { display:flex; gap:10px }
-#game-info .control-dock small { display:block; font-size:9px; line-height:1.5 }
-#game-info #direction-help { white-space:pre-line }
-#game-info .control-dock b { display:block; font-size:11px }
 body:not(.welcoming) .topbar { padding:24px var(--hud-left,24px); right:auto }
 body:not(.welcoming) .bottom-bar { display:none }
 body.welcoming .game-info { display:none }
-body.welcoming .game-tools { left:auto; right:30px; width:190px; top:30px; bottom:25px }
-body.welcoming .game-tools .top-actions { display:flex; gap:10px }
-body.welcoming .game-tools .menu-button { width:auto; gap:12px }
 .hud-compact #game-info .team-label { display:none }
 .hud-compact #game-info .team-short { display:inline }
 .hud-compact #game-info .score-row { font-size:10px }
@@ -1587,24 +1466,16 @@ body.welcoming .game-tools .menu-button { width:auto; gap:12px }
   gap:2px
 }
 .hud-compact #game-info .team-name small { font-size:7px }
-.hud-compact #game-info .control-dock small { display:none }
 .hud-compact .brand { font-size:13px; gap:8px; letter-spacing:1.5px }
 .hud-compact .brand img { width:34px; height:34px }
 .hud-compact .game-info { top:78px; gap:14px }
-.hud-compact .game-tools .menu-button svg { width:15px }
-.hud-compact .game-tools .menu-button { font-size:8px; padding:8px 5px }
-.hud-compact .game-tools .icon-button { width:30px; height:30px }
 /* Portrait screens retain the full court width, with compact edge controls. */
 #game-shell:not(.side-rails) .game-info { overflow:visible }
-#game-shell:not(.side-rails) #game-info .control-dock,
 #game-shell:not(.side-rails) #game-info .play-hint,
 #game-shell:not(.side-rails) #game-info .shot-feedback { display:none }
 #game-shell:not(.side-rails) #game-info .score-wrap { padding:6px; background:#05333fba }
 #game-shell:not(.side-rails) #game-info .score-row { height:35px }
 #game-shell:not(.side-rails) #game-info .team-name small { display:none }
-#game-shell:not(.side-rails) .game-tools .top-actions { gap:8px 0 }
-#game-shell:not(.side-rails) .game-tools .menu-button { flex-wrap:wrap; justify-content:center }
-#game-shell:not(.side-rails) .game-tools .footer-right>span { display:none }
 body:not(.welcoming) .touch-controls {
   top:52%;
   bottom:auto;
@@ -1615,19 +1486,17 @@ body:not(.welcoming) .touch-controls {
 }
 body:not(.welcoming) .touch-hits { flex-direction:column }
 @media(max-width:650px) {
-  body.welcoming .game-tools { top:20px; right:18px; width:150px; bottom:20px }
-  body.welcoming .game-tools .top-actions { gap:2px }
+  body.welcoming .game-tools { top:20px; left:auto; right:12px; width:auto }
+  body.welcoming .game-tools .top-actions { flex-direction:row; gap:4px }
   body:not(.welcoming) .touch-stick { width:86px; height:86px }
   body:not(.welcoming) .touch-hits button { width:56px; height:56px }
 }
 @media(max-height:600px) {
   .game-info { top:74px; gap:10px }
-  #game-info .control-dock { display:none }
   #game-info .score-row { height:32px }
   #game-info .team-name small { display:none }
   #game-info .play-hint { padding:8px }
   body:not(.welcoming) .topbar { padding-top:18px }
-  .game-tools .footer-right>span { display:none }
 }
 @media(prefers-reduced-motion:reduce) {
   * {
@@ -1658,13 +1527,10 @@ body:not(.welcoming) .touch-hits { flex-direction:column }
 .phone-layout #court { touch-action:none; user-select:none; -webkit-user-select:none }
 body:not(.welcoming) .phone-layout .topbar { display:none }
 body:not(.welcoming) .phone-layout .game-tools { display:none }
-.phone-layout #score-wrap,.phone-layout #sound-button { display:none }
+.phone-layout #game-info,.phone-layout #score-wrap,.phone-layout #sound-button { display:none }
 #game-shell.phone-layout .game-tools .top-actions { display:flex; flex-direction:row; gap:8px; justify-content:flex-end }
-.phone-layout .game-tools .icon-button,.phone-layout .game-tools .menu-button { width:46px; height:46px; padding:10px; flex:none }
-.phone-layout .game-tools .menu-button>span,.phone-layout #fullscreen-button[data-unavailable] { display:none }
-.phone-layout .game-tools .menu-button svg { width:24px; height:24px }
-body:not(.welcoming) .phone-layout .game-tools .footer-right { display:none }
-.phone-layout #game-info .control-dock,.phone-layout #game-info .play-hint,.phone-layout #game-info .shot-feedback { display:none }
+.phone-layout .game-tools .icon-button { width:44px; height:44px; flex:none }
+.phone-layout #fullscreen-button[data-unavailable] { display:none }
 body:not(.welcoming) .phone-layout .touch-controls:not([hidden]) {
   display:flex; justify-content:space-between;
   top:var(--phone-controls-top); left:var(--phone-controls-left); right:auto; bottom:auto;
@@ -1729,6 +1595,11 @@ body.welcoming .phone-layout .welcome-area {
 body.welcoming .phone-portrait .welcome-area { width:min(350px,calc(100% - 40px)) }
 body.welcoming .phone-portrait .welcome h1 { font-size:clamp(36px,10vw,48px); margin:8px 0 12px; letter-spacing:-1.5px }
 body.welcoming .phone-portrait .welcome .intro { font-size:13px; margin:10px 0 16px }
-body.welcoming .phone-layout .game-tools { top:calc(var(--phone-safe-top) + 18px) }
+body.welcoming .phone-layout .game-tools {
+  top:calc(var(--phone-safe-top) + 18px);
+  left:auto;
+  right:calc(var(--phone-safe-right) + 12px);
+  width:auto
+}
 body.welcoming .phone-layout .topbar { padding-top:calc(var(--phone-safe-top) + 18px) }
 .phone-layout .finish-panel { max-height:calc(100dvh - var(--phone-safe-top) - var(--phone-safe-bottom) - 24px); overflow:auto }

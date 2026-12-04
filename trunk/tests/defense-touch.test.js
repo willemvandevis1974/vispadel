@@ -23,12 +23,12 @@ function firstContact(ball, player, shot, end) {
 }
 
 test('a quick backward Space tap bounces close to the net even from the back glass', () => {
-  for (const end of [-1, 1]) for (const keepNear of [false, true]) {
+  for (const end of [-1, 1]) {
     for (const assistance of ['precise', 'balanced']) for (const depth of [1.2, 3, 7, 9.5]) {
       for (const height of [.35, 1, 2.4]) for (const diagonal of [false, true]) {
         for (const wall of [false, true]) {
           globalThis.window = new EventTarget(); globalThis.document = new EventTarget();
-          const view = new CourtView(); view.update(keepNear, end);
+          const view = new CourtView(); view.update(end);
           const input = new InputManager(() => {}, () => {}, () => true, view);
           const controller = new KeyboardController(input);
           const player = new Player({ id: 0, team: 0, lane: 1, name: 'Test', sprite: 'pip', controller });
@@ -48,7 +48,7 @@ test('a quick backward Space tap bounces close to the net even from the back gla
             const shot = new ShotSelector(23).choose(player, ball, { bounces: 1, wallRebound: wall },
               player.pending, end, assistance);
             const { contact, result } = firstContact(ball, player, shot, end);
-            const diagnostic = JSON.stringify({ end, keepNear, assistance, depth, height, diagonal, wall, contact, result });
+            const diagnostic = JSON.stringify({ end, assistance, depth, height, diagonal, wall, contact, result });
             assert.equal(contact?.type, 'bounce', diagnostic);
             assert.ok(-end * contact.y >= .8 && -end * contact.y < 2, diagnostic);
             assert.equal(result, null, diagnostic);

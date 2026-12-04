@@ -113,10 +113,9 @@ try {
       for(const end of [-1,1]) {
         if(game.score.end(0)!==end)for(let i=0;i<6;i++)game.score.award(i%2);
         for(const player of game.players)player.place(player.id===0?0:player.lane*2.5,game.score.end(player.team)*5);
-        const forward=end===-1?'ArrowUp':'ArrowDown',backward=end===-1?'ArrowDown':'ArrowUp';
+        const forward='ArrowUp',backward='ArrowDown';
         key('keydown','Space');w.__advance(.15);
         check(`Space shows neutral preview at end ${end}`,label()==='NEUTRAL'&&!d.querySelector('#shot-charge-status').hidden);
-        check(`Keyboard hint reverses at end ${end}`,d.querySelector('#direction-help').textContent.includes(end===-1?'↑/W attack':'↓/S attack'));
         const planted={x:game.players[0].x,y:game.players[0].y};
         key('keydown',forward);w.__advance(.15);
         check(`Toward-net Space shows attack at end ${end}`,label()==='ATTACK');
@@ -190,8 +189,7 @@ try {
     }
   }
   if(parameters.get('scene')==='near-view') {
-    const choice=d.querySelector('#court-view');choice.value='near';choice.dispatchEvent(new w.Event('change'));
-    check('Near-side view option is saved',w.deepCourt.settings.get('keepNear')&&JSON.parse(w.localStorage.getItem('deep-court.settings.v1')).keepNear===true);
+    check('The overhead view has no setting',!d.querySelector('#court-view'));
     game.start('arcade');
     const key=(type,code)=>w.dispatchEvent(new w.KeyboardEvent(type,{code,bubbles:true}));
     key('keydown','Space');w.__advance(.05);key('keyup','Space');w.__advance(.9);
@@ -207,14 +205,8 @@ try {
     key('keydown','ArrowUp');key('keydown','ArrowRight');w.__advance(.25);
     check('Screen-up and screen-right movement follow the reversed view',player.x<before.x&&player.y<before.y);
     key('keyup','ArrowRight');key('keydown','Space');w.__advance(.5);
-    check('Up remains attack and its help text follows the view',game.input.preview(1).type==='attack'&&d.querySelector('#direction-help').textContent.includes('↑/W attack'));
+    check('Up remains attack and the guide explains the view',game.input.preview(1).type==='attack'&&d.querySelector('#guide-shot-preparation').textContent.includes('Up/W stays toward the net'));
     key('keyup','Space');key('keyup','ArrowUp');w.__advance(.05);
-    const positions=game.players.map(p=>[p.x,p.y]),points=JSON.stringify(game.score.points);
-    choice.value='ends';choice.dispatchEvent(new w.Event('change'));
-    check('View can be switched off without changing positions or score',game.viewSign===1&&JSON.stringify(positions)===JSON.stringify(game.players.map(p=>[p.x,p.y]))&&points===JSON.stringify(game.score.points));
-    check('View switch cancels the old buffered swing',player.pending===null&&game.input.charge===0);
-    choice.value='near';choice.dispatchEvent(new w.Event('change'));
-    check('Near-side view can be restored immediately',game.viewSign===-1);
   }
   if(parameters.has('ball')) {
     const kind=parameters.get('ball');
@@ -227,7 +219,7 @@ try {
   }
   if(!['welcome','layout'].includes(parameters.get('scene'))&&parameters.get('audio')!=='skip') {
     await game.whenAudioReady();
-    report.audio=game.audioDiagnostics;check('Ten MP3 assets including fence, boast, smash and net decode',game.audioAssets.length===10&&['fence','boast','smash','net'].every(name=>game.audioAssets.includes(name)));
+    report.audio=game.audioDiagnostics;check('All ten gameplay sounds decode',game.audioAssets.length===10&&['racket','defense','bounce','glass','fence','net','point','point-loss','boast','smash'].every(name=>game.audioAssets.includes(name)));
   }
   await wait(150);w.__advance(.1);
   if(game.phase!=='ready') {
@@ -239,6 +231,14 @@ try {
     check('Gameplay has no information bar below the court',w.getComputedStyle(d.querySelector('.bottom-bar')).display==='none');
     const menu=d.querySelector(layout.phone?'#phone-menu':'#menu-button').getBoundingClientRect();
     check('Game menu stays on screen',menu.left>=0&&menu.right<=w.innerWidth&&menu.top>=0&&menu.bottom<=w.innerHeight);
+    if(!layout.phone){
+      const buttons=[...d.querySelectorAll('#game-tools button')];
+      const bounds=buttons.map(button=>button.getBoundingClientRect());
+      check('Only the four icons occupy the right column, in order',buttons.map(button=>button.id).join(' ')==='menu-button fullscreen-button sound-button guide-button'&&
+        bounds.every((rect,i)=>Math.abs(rect.left-tools.left)<.1&&rect.width<=40.1&&(!i||bounds[i-1].bottom<=rect.top)));
+      check('Rally count is on the left and key instructions are in Help',Boolean(d.querySelector('#game-info #rally-count'))&&
+        !d.querySelector('#game-info kbd')&&Boolean(d.querySelector('#guide-dialog kbd')));
+    }
     check('Charge meter has been removed from the right side',!d.querySelector('#charge-meter')&&!d.querySelector('#game-tools [role="progressbar"]'));
     report.playingLayout={viewport:[w.innerWidth,w.innerHeight],court:layout.viewport,info:{left:info.left,right:info.right},tools:{left:tools.left,right:tools.right}};
     if(parameters.get('scene')==='mobile'){
@@ -248,7 +248,7 @@ try {
       check('Both thumb controls are visible and large enough',visible(stick)&&visible(hitButton)&&Math.min(stick.width,stick.height,hitButton.width,hitButton.height)>=88);
       const overlaps=r=>r.left<layout.viewport.x+layout.viewport.width&&r.right>layout.viewport.x&&r.top<layout.viewport.y+layout.viewport.height&&r.bottom>layout.viewport.y;
       check('Thumb controls do not cover the court',!overlaps(stick)&&!overlaps(hitButton));
-      check('Phone keeps the human near',game.keepTeamNear&&game.players[0].y*game.viewSign<0);
+      check('Phone keeps the human near',game.players[0].y*game.viewSign<0);
       check('Phone guide describes HIT and joystick',d.querySelector('#guide-space').textContent.includes('HIT')&&d.querySelector('#guide-movement').textContent.includes('joystick'));
       check('Phone uses a single shot button',!d.querySelector('#touch-attack')&&!d.querySelector('#touch-defense')&&Boolean(d.querySelector('#touch-hit')));
       const phoneScore=d.querySelector('#phone-score').getBoundingClientRect();

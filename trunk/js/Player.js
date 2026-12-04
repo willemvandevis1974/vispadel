@@ -60,7 +60,6 @@ export default class Player {
       this.#vx = 0; this.#vy = 0;
       return;
     }
-    // Movement axes follow the visible court, independent of which end the team occupies.
     const moving = Math.hypot(command.move.x, command.move.y) > 0.05;
     // A neutral command on stick release also stops immediately.
     const direct = command.directMovement || (this.#directMovement && !moving);

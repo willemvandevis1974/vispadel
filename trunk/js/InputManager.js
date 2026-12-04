@@ -93,19 +93,19 @@ export default class InputManager {
   #held(type) {
     return type === 'space' ? this.#keys.has('Space') || this.#keys.has('TouchHit') : type === 'attack' ? this.#keys.has('TouchAttack') : this.#keys.has('TouchDefense');
   }
-  #direction(aiming = false, stick = this.#virtual) {
+  #direction(aiming = false, stick = this.#virtual, view = this.#view) {
     // Held movement keys become shot directions immediately when Space stops the player.
     const held = code => this.#keys.has(code);
     const useStick = !aiming || this.#touchPreparing;
     const x = Number(held('KeyD') || held('ArrowRight')) - Number(held('KeyA') || held('ArrowLeft')) + (useStick ? stick.x : 0);
     const y = Number(held('KeyW') || held('ArrowUp')) - Number(held('KeyS') || held('ArrowDown')) - (useStick ? stick.y : 0);
-    return this.#view.vector(MathUtils.normalize(x, y));
+    return view.vector(MathUtils.normalize(x, y));
   }
   #command(release, end) {
     return { type: release.button === 'space' ? ShotIntent.fromDirection(release.aim, end) : release.button,
       charge: release.charge, aim: { ...release.aim } };
   }
-  poll(dt, end = -1, autoServe = false) {
+  poll(dt, end = -1, autoServe = false, movementView = null) {
     if (!this.#enabled) return { move: { x: 0, y: 0 }, aim: { x: 0, y: 0 }, shot: null };
     for (const type of Object.keys(this.#charges)) if (this.#held(type) && !this.#suppressed.has(type)) this.#charges[type] = Math.min(1, this.#charges[type] + dt);
     if (autoServe && this.charge >= 1) {
@@ -113,7 +113,8 @@ export default class InputManager {
       this.#releaseShot(button);
     }
     const planted = this.preparing || Boolean(this.#released?.planted);
-    const move = planted ? { x: 0, y: 0 } : this.#direction(false, this.#touchMove ?? this.#virtual);
+    // The camera can track a ball behind us. Keep shot intent and aim in the net-facing frame.
+    const move = planted ? { x: 0, y: 0 } : this.#direction(false, this.#touchMove ?? this.#virtual, movementView ?? this.#view);
     const aim = this.#released?.planted ? { ...this.#released.aim } : this.#direction(this.preparing);
     const shot = this.#released ? this.#command(this.#released, end) : null; this.#released = null;
     return { move, aim, shot, ...(planted ? { planted: true } : {}), ...(this.#touchMove ? { directMovement: true } : {}) };

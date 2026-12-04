@@ -11,6 +11,38 @@ import Scoreboard from '../js/Scoreboard.js';
 import RallyRules from '../js/RallyRules.js';
 import ShotSelector from '../js/ShotSelector.js';
 
+test('AI occasionally chooses full cross-court aim and reaches side glass after a legal bounce', () => {
+  for (const difficulty of ['easy', 'medium', 'hard']) for (const end of [-1, 1]) for (const side of [-1, 1]) {
+    let wideShots = 0, sideGlassShots = 0;
+    for (let seed = 1; seed <= 80; seed++) {
+      const court = new Court(), score = new Scoreboard(), ball = new Ball(), events = [];
+      if (end === 1) for (let i = 0; i < 4; i++) score.award(0);
+      const rules = new RallyRules(court, score);
+      const player = new Player({ id: 1, team: 0, lane: end * side, name: 'Test', sprite: 'pip', controller: new AIController(seed) });
+      player.place(-side * 2.35, end * 7);
+      rules.beginServe({ id: 2, team: 1 }, 2.5, 1); rules.floor(-2, end * 5);
+      ball.place(player.x - side * .72, player.y, 1); ball.launch({ x: 0, y: end * 2, z: 0 });
+      ball.advance(ball.position, ball.velocity, .65);
+      player.update({ player, ball, rules, end, phase: 'rally', chaser: 1, intercept: ball.position, difficulty }, 1 / 120, 'balanced');
+      const command = player.pending;
+      assert.ok(command);
+      if (command.type !== 'neutral') continue;
+      wideShots++;
+      assert.deepEqual(command.aim, { x: side, y: 0 });
+      const shot = new ShotSelector(seed).choose(player, ball, rules, command, end, 'balanced', { difficulty });
+      assert.equal(rules.hit(player, ball, shot.name), null);
+      ball.launch(shot.velocity, shot.spin);
+      const physics = new PhysicsWorld(court, (type, point) => events.push({ type, ...point }), () => .9);
+      for (let step = 0; step < 600 && !rules.result && events.length < 2; step++) physics.step(ball, rules, 1 / 120);
+      if (events[0]?.type === 'bounce' && events[0].x * side > 4.2 && events[0].y * end < 0 &&
+          events[1]?.type === 'glass' && events[1].axis === 'x' && events[1].x * side > 4.9 && !rules.result) sideGlassShots++;
+    }
+    const diagnostic = JSON.stringify({ difficulty, end, side, wideShots, sideGlassShots });
+    assert.ok(wideShots > 0 && wideShots < 20, diagnostic);
+    assert.ok(sideGlassShots > 0, diagnostic);
+  }
+});
+
 test('AI soft touches stay ordinary returns while powered sidewall boasts remain available',()=>{
   let soft=0,powered=0,boasts=0;
   for(const end of [-1,1])for(const side of [-1,1])for(let seed=1;seed<=100;seed++){

@@ -84,6 +84,45 @@ test('starting on a phone enters fullscreen and the match control can exit it', 
   }
 });
 
+test('F toggles fullscreen without intercepting text entry, browser shortcuts, or key repeat', async () => {
+  const { game, get } = harness({ width: 1100, height: 800, touch: false, fullscreenEnabled: true });
+  const shell = get('game-shell');
+  const setFullscreen = element => {
+    document.fullscreenElement = element;
+    document.dispatchEvent(new Event('fullscreenchange'));
+  };
+  shell.requestFullscreen = async () => setFullscreen(shell);
+  document.exitFullscreen = async () => setFullscreen(null);
+  const pressF = (options = {}, target = get('court')) => {
+    const event = Object.assign(new Event('keydown', { cancelable: true }), { key: 'f', code: 'KeyF', ...options });
+    Object.defineProperty(event, 'target', { value: target });
+    return !window.dispatchEvent(event);
+  };
+  try {
+    get('play-button').click();
+    assert.equal(pressF(), true);
+    assert.equal(document.fullscreenElement, shell);
+    assert.equal(get('fullscreen-button').title, 'Exit fullscreen (F)');
+    assert.equal(pressF({ repeat: true }), false);
+    assert.equal(pressF({ ctrlKey: true }), false);
+    assert.equal(pressF({ metaKey: true }), false);
+    assert.equal(document.fullscreenElement, shell);
+    assert.equal(pressF({ key: 'F', shiftKey: true }), true);
+    assert.equal(document.fullscreenElement, null);
+    await Promise.resolve();
+    assert.equal(document.activeElement, get('court'));
+
+    get('menu-button').click();
+    const field = get('menu-player-name');
+    field.tagName = 'INPUT';
+    field.closest = selector => selector.includes('input') ? field : null;
+    field.focus();
+    assert.equal(pressF({}, field), false);
+    assert.equal(document.fullscreenElement, null);
+    assert.equal(document.activeElement, field);
+  } finally { game.dispose(); }
+});
+
 test('touches outside the painted stick use its center and stay captured by the move panel', () => {
   const { game, get, pointer } = harness();
   const area = get('touch-move');
@@ -155,7 +194,6 @@ test('difficulty changes the live ball speed while touch movement keeps its norm
 test('phone UI serves and aims through real touch bindings, shows charge and cancels on pause', () => {
   const { game, get, advance, pointer } = harness();
   assert.ok(get('game-shell').classList.contains('phone-portrait'));
-  assert.equal(get('court-view').disabled, true); assert.equal(get('court-view').value, 'near');
   assert.match(get('guide-space').textContent, /Hold HIT/);
   get('play-button').click(); assert.equal(get('touch-hit-label').textContent, 'SERVE');
   assert.equal(get('touch-controls').hidden, false); assert.equal(get('touch-hit').disabled, false);
@@ -330,8 +368,8 @@ test('touch releases can wait for an approaching ball instead of sending it down
   }
 });
 
-test('rotation clears phone gestures, and returning to desktop restores the saved view and keyboard help', () => {
-  const { game, settings, get, advance, pointer, resize } = harness();
+test('rotation clears phone gestures, and desktop keeps the near view with keyboard help', () => {
+  const { game, get, advance, pointer, resize } = harness();
   get('play-button').click(); pointer('touch-hit', 'pointerdown', 1); advance(.1); pointer('touch-hit', 'pointerup', 1); advance(.9);
   assert.equal(game.phase, 'rally'); game.ball.stop();
   for (let i = 0; i < 6; i++) game.score.award(i % 2);
@@ -343,8 +381,7 @@ test('rotation clears phone gestures, and returning to desktop restores the save
   assert.equal(game.input.touchActive, false); assert.equal(game.input.preparing, false);
   pointer('touch-hit', 'pointerup', 3); advance(.1); assert.equal(game.players[0].pending, null);
   resize(1440, 768, false); advance(.1);
-  assert.equal(game.phoneLayout, false); assert.equal(game.viewSign, 1); assert.equal(settings.get('keepNear'), false);
-  assert.equal(get('court-view').disabled, false); assert.equal(get('court-view').value, 'ends');
+  assert.equal(game.phoneLayout, false); assert.equal(game.viewSign, -1);
   assert.match(get('guide-space').textContent, /Release Space/); assert.equal(get('game-shell').classList.contains('phone-layout'), false);
   game.dispose();
 });
@@ -353,7 +390,7 @@ test('desktop UI retains keyboard guidance and its existing court layout', () =>
   const { game, get } = harness({ width: 1440, height: 768, touch: false });
   assert.equal(game.phoneLayout, false); assert.equal(get('game-shell').classList.contains('phone-layout'), false);
   assert.ok(get('game-shell').classList.contains('side-rails')); assert.match(get('guide-movement').textContent, /Space stops you/);
-  assert.equal(get('court-view').disabled, false); game.dispose();
+  assert.equal(get('court-view'), undefined); game.dispose();
 });
 
 test('the phone control-area score follows Arcade and Match scoring, including games and sets', () => {

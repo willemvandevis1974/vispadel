@@ -10,7 +10,7 @@ export default class AIShotVariation {
   #random;
   constructor(seed = 1471) { this.#random = MathUtils.seeded(seed); }
 
-  vary(target, flight, { name, player, opponents = [], end, quality = 1, pressure: incomingPressure = 0, difficulty = 'easy' }) {
+  vary(target, flight, { name, player, opponents = [], end, quality = 1, pressure: incomingPressure = 0, difficulty = 'easy', wideAim = 0 }) {
     const level = AIShotVariation.LEVELS[difficulty] ?? AIShotVariation.LEVELS.easy;
     const pressure = 1 + (1 - MathUtils.clamp(quality, 0, 1)) * .6 + incomingPressure * .9;
     const spread = () => this.#random() + this.#random() - 1;
@@ -35,7 +35,8 @@ export default class AIShotVariation {
         mistake = 'loose-return';
       }
     }
-    return { target: { x: MathUtils.clamp(x, -4.1, 4.1), y: -end * MathUtils.clamp(depth, 1.2, 9.2), z: target.z },
+    const sideLimit = MathUtils.lerp(4.1, 4.65, mistake ? 0 : wideAim);
+    return { target: { x: MathUtils.clamp(x, -sideLimit, sideLimit), y: -end * MathUtils.clamp(depth, 1.2, 9.2), z: target.z },
       flight, mistake };
   }
 }

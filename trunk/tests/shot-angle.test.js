@@ -51,11 +51,11 @@ test('straight aim follows the contact line and analog aim stays gradual away fr
   }
 });
 
-test('Space plus outward aim physically bounces down the sideline at both ends and in either court view', () => {
-  for (const end of [-1, 1]) for (const keepNear of [false, true]) for (const side of [-1, 1]) {
+test('Space plus outward aim physically bounces down the sideline at both ends', () => {
+  for (const end of [-1, 1]) for (const side of [-1, 1]) {
     for (const depth of [3, 7]) for (const assistance of ['precise', 'balanced']) {
       globalThis.window = new EventTarget(); globalThis.document = new EventTarget();
-      const view = new CourtView(); view.update(keepNear, end);
+      const view = new CourtView(); view.update(end);
       const input = new InputManager(() => {}, () => {}, () => true, view), controller = new KeyboardController(input);
       const player = new Player({ id: 0, team: 0, lane: side, name: 'Test', sprite: 'pip', controller });
       player.place(side * 3, end * depth); input.enabled = true;
@@ -77,7 +77,7 @@ test('Space plus outward aim physically bounces down the sideline at both ends a
         const startX = ball.x;
         const physics = new PhysicsWorld(court, (type, point) => events.push({ type, ...point }), () => .9);
         for (let i = 0; i < 600 && !rules.result && !events.length; i++) physics.step(ball, rules, 1 / 120);
-        const diagnostic = JSON.stringify({ end, keepNear, side, depth, assistance, events, result: rules.result });
+        const diagnostic = JSON.stringify({ end, side, depth, assistance, events, result: rules.result });
         assert.equal(events[0]?.type, 'bounce', diagnostic);
         assert.ok(events[0].y * end < 0 && (events[0].x - startX) * side > .2, diagnostic);
         assert.equal(rules.result, null, diagnostic);
@@ -86,8 +86,8 @@ test('Space plus outward aim physically bounces down the sideline at both ends a
   }
 });
 
-test('clean sideways and diagonal shots from the back offer 10–20% more angle at either end', () => {
-  for (const end of [-1, 1]) for (const aim of [-1, -Math.SQRT1_2, .5, Math.SQRT1_2, 1]) {
+test('clean partial sideways and diagonal aim still offer 10–20% more angle at either end', () => {
+  for (const end of [-1, 1]) for (const aim of [-Math.SQRT1_2, -.5, .5, Math.SQRT1_2]) {
     for (const assistance of ['precise', 'balanced']) {
       const shot = drive(aim, 0, assistance, end);
       const angle = Math.atan(Math.abs(shot.velocity.x / shot.velocity.y));
@@ -98,6 +98,43 @@ test('clean sideways and diagonal shots from the back offer 10–20% more angle 
     }
   }
   assert.equal(drive(0).velocity.x, 0, 'Straight aim stays straight.');
+});
+
+test('full sideways keyboard aim bounces before reaching the opposing side glass at either charge', () => {
+  for (const end of [-1, 1]) for (const side of [-1, 1]) {
+    for (const assistance of ['precise', 'balanced']) for (const depth of [5, 7]) for (const charge of [.35, 1]) {
+      globalThis.window = new EventTarget(); globalThis.document = new EventTarget();
+      const view = new CourtView(); view.update(end);
+      const input = new InputManager(() => {}, () => {}, () => true, view), controller = new KeyboardController(input);
+      const player = new Player({ id: 0, team: 0, lane: side, name: 'Test', sprite: 'pip', controller });
+      player.place(-side * 2.35, end * depth); input.enabled = true;
+      try {
+        const key = (type, code) => {
+          const event = new Event(type, { cancelable: true }); Object.defineProperty(event, 'code', { value: code }); window.dispatchEvent(event);
+        };
+        const court = new Court(), score = new Scoreboard(), ball = new Ball(), events = [];
+        if (end === 1) for (let i = 0; i < 4; i++) score.award(0);
+        const rules = new RallyRules(court, score);
+        ball.place(player.x - side * .72, player.y, 1);
+        rules.beginServe({ id: 2, team: 1 }, 2.5, 0); rules.floor(-2, end * 5);
+        const context = { player, ball, phase: 'rally', end };
+        key('keydown', 'Space'); key('keydown', side * view.sign > 0 ? 'ArrowRight' : 'ArrowLeft');
+        player.update(context, charge, assistance); key('keyup', 'Space'); player.update(context, 1 / 120, assistance);
+        assert.equal(player.pending.type, 'neutral');
+        assert.equal(player.pending.charge, charge);
+        const shot = new ShotSelector(23).choose(player, ball, rules, player.pending, end, assistance);
+        rules.hit(player, ball, shot.name); ball.launch(shot.velocity, shot.spin);
+        const physics = new PhysicsWorld(court, (type, point) => events.push({ type, ...point }), () => .9);
+        for (let i = 0; i < 600 && !rules.result && events.length < 2; i++) physics.step(ball, rules, 1 / 120);
+        const diagnostic = JSON.stringify({ end, side, assistance, depth, charge, events });
+        assert.deepEqual(events.map(event => event.type), ['bounce', 'glass'], diagnostic);
+        assert.ok(events[0].x * side > 4.2 && events[0].y * end < 0, diagnostic);
+        assert.equal(events[1].axis, 'x', diagnostic);
+        assert.ok(events[1].x * side > 4.9 && events[1].y * end <= -6, diagnostic);
+        assert.equal(rules.result, null, diagnostic);
+      } finally { controller.dispose(); input.dispose(); }
+    }
+  }
 });
 
 test('ordinary groundstrokes and volleys reach the mesh from central and crosscourt net positions', () => {
@@ -188,6 +225,8 @@ test('the angle bonus fades with rushed contact and keeps analog aim proportiona
   assert.ok(Math.abs(rushed - 1.75) < 1e-10, 'Rushed contacts retain their old aim range.');
   assert.ok(Math.abs(clean / rushed - 1.15) < 1e-10);
   assert.ok(Math.abs(drive(.25).target.x * 2 - drive(.5).target.x) < 1e-10);
+  assert.ok(drive(.85).target.x < drive(.925).target.x && drive(.925).target.x < drive(1).target.x);
+  assert.ok(Math.abs(drive(1, 8).target.x - drive(0, 8).target.x - 3.5) < 1e-10);
 });
 
 test('well-positioned keyboard diagonals bounce legally then reach the side fence', () => {

@@ -41,7 +41,7 @@ function scene({ end = -1, reversed = false, phone = false, lane = -1, receiving
         y: matrix[1]*x+matrix[3]*y+matrix[5], rx, ry };
     }
   }, { get: (object,key) => object[key] ?? (() => {}) });
-  const view = new CourtView(); view.update(reversed,1);
+  const view = new CourtView(); view.update(reversed ? 1 : -1);
   const camera = new Camera(view), ball = new Ball();
   const renderer = new Renderer({ clientWidth: phone ? 390 : 1440, clientHeight: phone ? 844 : 900,
     getContext: () => ctx },camera,{ update() {}, drawAmbient() {}, drawWorld() {} });

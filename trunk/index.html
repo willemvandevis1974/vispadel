@@ -14,6 +14,10 @@
   <main id="game-shell">
     <div id="safe-area-probe" aria-hidden="true"></div>
     <canvas id="court" aria-label="Underwater padel court. You are the orange fish with the lime ring. Move with WASD or arrows. Press Space to stop, then aim toward the net to attack, away to defend, or neither for neutral. Release Space to swing."></canvas>
+    <div id="first-person-view" aria-hidden="true" hidden>
+      <canvas id="first-person-world"></canvas>
+      <canvas id="first-person-hud"></canvas>
+    </div>
     <div id="shot-charge-status" class="visually-hidden" role="progressbar" aria-label="Shot charge" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden></div>
     <div id="rally-status" class="visually-hidden" role="status" aria-atomic="true"></div>
     <div class="grain" aria-hidden="true"></div>
@@ -32,22 +36,18 @@
         <div class="score-row team-reef"><span class="team-name"><i id="serve-0" class="serve-dot"></i><span class="team-label">Reef Club</span><span class="team-short" aria-hidden="true">REEF</span> <small id="roster-0">YOU + PARTNER</small></span><b class="match-column" id="sets-0">0</b><b class="match-column" id="games-0">0</b><strong id="points-0">0</strong></div>
         <div class="score-row team-tide"><span class="team-name"><i id="serve-1" class="serve-dot"></i><span class="team-label">Tidebreakers</span><span class="team-short" aria-hidden="true">TIDE</span> <small id="roster-1">OPPONENTS</small></span><b class="match-column" id="sets-1">0</b><b class="match-column" id="games-1">0</b><strong id="points-1">0</strong></div>
       </div>
+      <p class="rally-count" id="rally-count">0 SHOT RALLY · EASY</p>
       <div class="shot-feedback" id="shot-feedback" hidden><span id="shot-family">ATTACK</span><strong id="shot-name">Forehand</strong><small id="shot-quality">Clean contact</small></div>
       <div class="play-hint" id="play-hint" hidden><span id="hint-main"></span><small id="hint-detail"></small></div>
-      <div class="control-dock" id="control-dock" hidden>
-        <div class="movement-control"><span class="key-cluster"><kbd>W</kbd><span><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span></span><span><b>Find the ball</b><small>or use the arrow keys</small></span></div>
-        <div class="control-divider"></div>
-        <div class="hit-control"><kbd class="key-wide">SPACE</kbd><span><b>Hit · release</b><small id="direction-help">↑/W attack · ↓/S defend<br>Neither: neutral · hold for power</small></span></div>
-      </div>
     </aside>
 
     <aside class="game-tools" id="game-tools" aria-label="Game tools">
       <nav class="top-actions" aria-label="Game controls">
-        <button class="icon-button" id="sound-button" aria-label="Mute sound" title="Toggle sound" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="m11 5-5 4H3v6h3l5 4V5Z"/><path class="sound-waves" d="M15 8c3 2 3 6 0 8m3-11c5 4 5 10 0 14"/><path class="sound-off" d="m15 9 6 6m0-6-6 6"/></svg></button>
+        <button class="icon-button" id="menu-button" aria-label="Open game menu" title="Menu" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
         <button class="icon-button" id="fullscreen-button" aria-label="Enter fullscreen" title="Full screen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></svg></button>
-        <button class="menu-button" id="menu-button" aria-haspopup="dialog"><span>MENU</span><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 6h14M3 13h14"/></svg></button>
+        <button class="icon-button" id="sound-button" aria-label="Mute sound" title="Toggle sound" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="m11 5-5 4H3v6h3l5 4V5Z"/><path class="sound-waves" d="M15 8c3 2 3 6 0 8m3-11c5 4 5 10 0 14"/><path class="sound-off" d="m15 9 6 6m0-6-6 6"/></svg></button>
+        <button class="icon-button" id="guide-button" aria-label="How to play" title="Help" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="9"/><path d="M9.6 9a2.45 2.45 0 1 1 4.1 1.8c-1.6 1.4-1.7 1.7-1.7 2.6m0 2v1.5"/></svg></button>
       </nav>
-      <div class="footer-right"><span id="rally-count">1 HUMAN · 3 AI</span><button id="guide-button" class="help-button" aria-label="How to play">?</button></div>
     </aside>
 
     <div class="welcome-area">
@@ -103,15 +103,15 @@
       <input id="menu-player-name" type="text" placeholder="Pip" autocomplete="off" autocapitalize="words" spellcheck="false">
       <label class="setting-label" for="menu-difficulty">DIFFICULTY</label><select id="menu-difficulty" aria-describedby="difficulty-description"><option value="easy" selected>Easy</option><option value="medium">Medium</option><option value="hard">Hard</option><option value="extreme">Extreme</option></select>
       <p id="difficulty-description" class="setting-description"></p>
-      <label class="setting-label" for="court-view">COURT VIEW</label><select id="court-view"><option value="ends">Follow changes of ends</option><option value="near">Keep my team near</option></select>
-      <p class="setting-description" id="court-view-description">Keep your team on the close side of the screen, with movement and aiming following the view.</p>
+      <label class="setting-label" for="first-person-setting">FIRST PERSON (EXPERIMENTAL)</label><select id="first-person-setting" aria-describedby="first-person-description"><option value="off">Off</option><option value="on">On</option></select>
+      <p class="setting-description" id="first-person-description">Play at your fish's eye level.</p>
       <label class="setting-label" for="menu-sound">SOUND</label><select id="menu-sound"><option value="on">On</option><option value="off">Muted</option></select>
       <div class="volume-setting"><label for="volume-setting">VOLUME</label><input id="volume-setting" type="range" min="0" max="100" value="65" aria-label="Sound volume"></div>
       <label class="setting-label" for="menu-mode">NEXT GAME</label><select id="menu-mode"><option value="arcade">Arcade · race to 11, win by two</option><option value="match">Match · best of three sets</option></select>
       <label class="setting-label" for="menu-side">YOUR SIDE · NEXT GAME</label><select id="menu-side"><option value="right">Right · facing the net</option><option value="left">Left · facing the net</option></select>
       <button id="resume-button" class="primary-button">Back to the court <span class="play-symbol">▶</span></button>
       <div class="menu-secondary"><button id="restart-button" class="text-button">Start new game</button><button id="menu-guide" class="text-button">Rules & strokes <span>?</span></button></div>
-      <p class="menu-footnote">Difficulty, sound, and court view apply immediately. Your playing side applies next game.</p>
+      <p class="menu-footnote">Difficulty, sound, and first person apply immediately. Your playing side applies next game.</p>
     </dialog>
 
     <dialog id="guide-dialog" class="guide-dialog" aria-labelledby="guide-title">

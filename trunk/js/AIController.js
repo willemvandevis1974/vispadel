@@ -5,10 +5,12 @@ import PhysicsWorld from './PhysicsWorld.js';
 import AIShotPressure from './AIShotPressure.js';
 import BackwallBoast from './BackwallBoast.js';
 import ShotContactError from './ShotContactError.js';
+import ShotSelector from './ShotSelector.js';
 
 export default class AIController extends PlayerController {
   static REACTION = Object.freeze({ easy: .25, medium: .15, hard: .08 });
   static BACKWALL_BOAST_CHANCE = .15;
+  static WIDE_CROSSCOURT = Object.freeze({ minDepth: 5, minAim: .9, minQuality: .9 });
   #cooldown = 0;
   #random;
   #boastSeed;
@@ -119,6 +121,13 @@ export default class AIController extends PlayerController {
         const glassDefense = rules.wallRebound && Math.abs(player.y) > 6 && ball.z < 1.85;
         const defensive = pressure > AIShotPressure.BLOCK_PRESSURE || glassDefense || ball.z < 0.65 || (ball.z < 1.9 && (Math.abs(player.y) > 7.5 || this.#random() < 0.18));
         shot = { type: defensive ? 'defense' : 'attack', charge: defensive ? (this.#random() < (glassDefense ? .8 : .5) ? 0.55 : 0.1) : (ball.z > 2.1 && overheadRoll < 0.6 ? 0.65 : 0.13) };
+        const wide = AIController.WIDE_CROSSCOURT;
+        if (!defensive && ball.z < ShotSelector.HIGH_CONTACT && Math.abs(ball.y) >= wide.minDepth &&
+          Math.abs(this.#aim.x) >= wide.minAim && this.#aim.x * ball.x < 0 &&
+          ShotSelector.contactQuality(player, ball, pressure) >= wide.minQuality) {
+          shot.type = 'neutral';
+          shot.aim = { x: Math.sign(this.#aim.x), y: 0 };
+        }
         this.#cooldown = response.cooldown;
       }
     }

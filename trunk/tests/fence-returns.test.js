@@ -38,7 +38,7 @@ test('real keyboard fence shots create level-dependent scoring chances against a
         game.rules.hit({ id: 2, team: 1 }, { y: -end * 5 }, 'Lob');
         const start = { x: player.x + side * .9, y: end * 3.5, z: 3.1 }, contact = { x: start.x, y: player.y, z: 2.5 };
         game.ball.place(start.x, start.y, start.z); game.ball.launch(PhysicsWorld.solve(start, contact, .3));
-        const forward = end === -1 ? 'ArrowUp' : 'ArrowDown', sideways = side === -1 ? 'ArrowLeft' : 'ArrowRight';
+        const sideways = side * game.viewSign < 0 ? 'ArrowLeft' : 'ArrowRight';
         tracking = { human: false, fence: false, reply: null, point: null, legal: false };
         const current = tracking;
         game.on('hit', shot => {
@@ -46,8 +46,8 @@ test('real keyboard fence shots create level-dependent scoring chances against a
           else if (shot.playerId >= 2 && !current.reply) { current.reply = shot; current.fence ||= shot.afterFence; }
         });
         game.on('point', result => { current.point = result; });
-        key('keydown', 'Space'); key('keydown', forward); key('keydown', sideways); advance(.3);
-        key('keyup', 'Space'); key('keyup', forward); key('keyup', sideways);
+        key('keydown', 'Space'); key('keydown', 'ArrowUp'); key('keydown', sideways); advance(.3);
+        key('keyup', 'Space'); key('keyup', 'ArrowUp'); key('keyup', sideways);
         for (let step = 0; step < 140 && !current.point && !current.legal; step++) {
           advance(.05);
           current.fence ||= current.human && !current.reply && game.ball.fenceContacts > 0;
