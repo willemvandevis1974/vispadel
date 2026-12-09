@@ -261,7 +261,8 @@ export default class Renderer {
     const preview = player.controller.preview?.(end) ?? game.input.preview?.(end);
     const intent = game.input.preparing ? preview : pending?.planted ? pending : null;
     if (!intent) return;
-    const sidewall = ShotSelector.sidewallStatus(player, game.ball, game.rules, intent, end, game.settings.preset.assistance);
+    const { assistance, swingBuffer } = game.settings.preset;
+    const sidewall = ShotSelector.sidewallStatus(player, game.ball, game.rules, intent, end, assistance, swingBuffer);
     const boast = !sidewall && BackwallBoast.power(player, game.ball, game.rules, intent, end) !== null;
     const origin = this.#camera.project(player.x, player.y, .06);
     const tip = sidewall ? this.#camera.project(sidewall.wall.x, sidewall.wall.y, .06) :

@@ -1,7 +1,11 @@
 import MathUtils from './MathUtils.js';
 import ShotSelector from './ShotSelector.js';
+import AIProfile from './AIProfile.js';
 
 export default class Player {
+  static MAX_SPEED = 4.4;
+  static MOVE_RESPONSE = 12;
+
   #id;
   #team;
   #name;
@@ -42,9 +46,12 @@ export default class Player {
     this.#x = nextX; this.#y = y;
     this.#animation += dt * (2 + this.speed * 2.5);
   }
-  setController(controller) { this.#controller.dispose(); this.#controller = controller; this.#pending = null; this.#directMovement = false; }
+  setController(controller, { disposePrevious = true } = {}) {
+    if (disposePrevious) this.#controller.dispose();
+    this.#controller = controller; this.#pending = null; this.#directMovement = false;
+  }
   place(x, y) { this.#x = x; this.#y = y; this.#vx = 0; this.#vy = 0; this.#pending = null; this.#cooldown = 0; this.#directMovement = false; this.#controller.reset(); }
-  update(context, dt, assistance) {
+  update(context, dt, assistance, swingBuffer) {
     const command = this.#controller.sample(context, dt);
     this.#cooldown = Math.max(0, this.#cooldown - dt);
     this.#swing = Math.max(0, this.#swing - dt * 3.5);
@@ -52,8 +59,8 @@ export default class Player {
     this.#lastAim = command.aim;
     if (command.shot && this.#cooldown === 0) {
       this.#pending = { ...command.shot, aim: { ...(command.shot.aim ?? command.aim) }, planted: Boolean(command.planted), age: 0,
-        life: ShotSelector.ASSISTANCE[assistance].swingBuffer };
-      this.#swing = 1;
+        life: swingBuffer ?? ShotSelector.ASSISTANCE[assistance].swingBuffer };
+      this.beginRacketSwing();
     }
     if (context.phase !== 'rally') return;
     if (command.planted || this.#pending?.planted) {
@@ -64,13 +71,18 @@ export default class Player {
     // A neutral command on stick release also stops immediately.
     const direct = command.directMovement || (this.#directMovement && !moving);
     this.#directMovement = Boolean(command.directMovement);
-    const vx = command.move.x * 4.4, vy = command.move.y * 4.4;
-    const response = moving ? 12 : 18;
+    const maxSpeed = this.#controller.kind === 'ai' ? AIProfile.forDifficulty(context.difficulty).maxSpeed : Player.MAX_SPEED;
+    const vx = command.move.x * maxSpeed, vy = command.move.y * maxSpeed;
+    const response = moving ? Player.MOVE_RESPONSE : 18;
     this.#vx = direct ? vx : MathUtils.damp(this.#vx, vx, response, dt);
     this.#vy = direct ? vy : MathUtils.damp(this.#vy, vy, response, dt);
     this.#x = MathUtils.clamp(this.#x + this.#vx * dt, -4.66, 4.66);
     this.#y = MathUtils.clamp((this.#y + this.#vy * dt) * context.end, 0.38, 9.65) * context.end;
     this.#animation += dt * (2 + this.speed * 2.5);
+  }
+  beginRacketSwing(planted) {
+    this.#swing = 1;
+    if (planted) { this.#vx = 0; this.#vy = 0; }
   }
   consumeShot() { const pending = this.pending; this.#pending = null; this.#cooldown = 0.3; return pending; }
   cancelShot() { this.#pending = null; }

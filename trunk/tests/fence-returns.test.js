@@ -31,7 +31,9 @@ test('real keyboard fence shots create level-dependent scoring chances against a
         game.setController(1, new RemoteController());
         const player = game.players[0]; player.place(-side * 2, end * 5); game.players[1].place(side * 3, end * 8);
         for (const opponent of game.players.slice(2)) {
-          game.setController(opponent.id, new AIController(seed * 31 + opponent.id)); opponent.place(opponent.lane * 2, -end * 7);
+          game.setController(opponent.id, new AIController(seed * 31 + opponent.id));
+          // Start deep and in the assigned lane at either end so the Rulo can reach the mesh.
+          opponent.place(end * opponent.lane * .65, -end * 8.8);
         }
         advance(.05);
         game.rules.beginServe({ id: 0, team: 0 }, 2.5, 2); game.rules.floor(-2, -end * 5);

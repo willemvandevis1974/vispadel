@@ -16,8 +16,8 @@ export default class ChargeIndicator {
     const serving = game.phase === 'serve';
     const serve = serving ? game.servePreview : null;
     if (serving && (serve?.server !== player.id || game.serveToss >= 0)) return null;
-    const { assistance, aiDifficulty } = game.settings.preset;
-    const sidewall = !serving && ShotSelector.sidewallStatus(player, game.ball, game.rules, intent, end, assistance);
+    const { assistance, swingBuffer, aiDifficulty } = game.settings.preset;
+    const sidewall = !serving && ShotSelector.sidewallStatus(player, game.ball, game.rules, intent, end, assistance, swingBuffer);
     const charge = MathUtils.clamp(intent.charge, 0, 1), type = serving ? 'serve' : sidewall ? sidewall.family : intent.type;
     const overhit = serving && charge > serve.safeCharge;
     let threshold = serving ? serve.safeCharge : type === 'attack' ? ShotSelector.SMASH_CHARGE : null;

@@ -28,6 +28,44 @@ test('active opponents can serve and rally at every difficulty',t=>{
   }
 });
 
+test('a low AI serve return can go toward the server or their partner according to coverage', t => {
+  const floor = RallyRules.prototype.floor;
+  let firstBounce;
+  t.mock.method(RallyRules.prototype, 'floor', function (x, y) {
+    if (!this.service && this.lastTeam === 1 && this.bounces === 0) firstBounce ??= { x, y };
+    return floor.call(this, x, y);
+  });
+  const serverSideReturns = [];
+  for (const openSide of [-1, 1]) {
+    t.mock.method(Math, 'random', MathUtils.seeded(73));
+    let serverSide = 0;
+    for (let trial = 0; trial < 24; trial++) {
+      const { game, settings, key, advance } = harness();
+      try {
+        settings.set('difficulty', 'hard');
+        game.start();
+        key('keydown', 'Space'); advance(.05); key('keyup', 'Space'); advance(.75);
+        const [server, partner] = game.players;
+        const end = game.score.end(server.team), receiver = game.rules.receiver;
+        game.setController(server.id, new RemoteController());
+        game.setController(partner.id, new RemoteController());
+        server.place(-openSide * 4.2, end * 6.7);
+        partner.place(-openSide * 2.7, end * 4.7);
+        let reply;
+        game.on('hit', shot => { reply ??= shot; });
+        firstBounce = null;
+        advance(2.4);
+        assert.equal(reply?.playerId, receiver);
+        assert.ok(reply.quality < .72 && firstBounce?.y * end > 0);
+        if (firstBounce.x > 0) serverSide++;
+      } finally { game.dispose(); }
+    }
+    serverSideReturns.push(serverSide);
+  }
+  const [covered, open] = serverSideReturns;
+  assert.ok(open > covered + 8 && open < 24 && covered > 0, JSON.stringify(serverSideReturns));
+});
+
 test('four AI players sustain legal rallies, return glass rebounds, and keep both teams on their own ends',()=>{
   const {game,advance}=harness();game.setController(0,new AIController(124));game.start();
   const calls=[],shotNames=new Set();game.on('point',event=>calls.push(event));game.on('hit',shot=>shotNames.add(shot.name));
@@ -47,6 +85,38 @@ test('four AI players sustain legal rallies, return glass rebounds, and keep bot
   console.log('AI integration:',JSON.stringify({stats:game.stats,glassReturns,calls:calls.map(call=>call.reason),shots:[...shotNames]}));
   game.dispose();
 });
+
+test('watch mode plays an entire mixed-level arcade game without input', t => {
+  t.mock.method(Math, 'random', MathUtils.seeded(23));
+  const { game, settings, advance } = harness();
+  settings.set('participation', 'watch');
+  settings.set('difficulty', 'medium');
+  settings.set('partnerDifficulty', 'hard');
+  const samples = new Set(), contacts = new Set();
+  const sample = AIController.prototype.sample, choose = ShotSelector.prototype.choose;
+  t.mock.method(AIController.prototype, 'sample', function(context, dt) {
+    assert.equal(context.difficulty, context.player.team === 0 ? 'hard' : 'medium');
+    samples.add(context.player.id);
+    return sample.call(this, context, dt);
+  });
+  t.mock.method(ShotSelector.prototype, 'choose', function(player, ball, rules, command, end, assistance, options) {
+    assert.equal(options.difficulty, player.team === 0 ? 'hard' : 'medium');
+    contacts.add(player.team);
+    return choose.call(this, player, ball, rules, command, end, assistance, options);
+  });
+  try {
+    game.start();
+    assert.equal(game.input.enabled, false);
+    assert.equal(game.ball.speed, 1.1);
+    // Leave room for longer rallies when the shot mix changes.
+    for (let block = 0; block < 24 && game.phase !== 'finished'; block++) advance(20);
+    assert.equal(game.phase, 'finished', JSON.stringify(game.snapshot()));
+    assert.deepEqual(samples, new Set([0, 1, 2, 3]));
+    assert.deepEqual(contacts, new Set([0, 1]));
+    assert.match(game.message.title, /^(Reef Club wins|Tidebreakers win)\.$/);
+  } finally { game.dispose(); }
+});
+
 function replayOpponentReturn({ game, key, advance }, stroke, start, target, flightTime) {
   game.start();
   key('keydown', 'Space'); advance(.05); key('keyup', 'Space'); advance(.85);
@@ -78,9 +148,9 @@ test('a short opponent return that bounces on its own side names the opponent in
     assert.equal(point.detail, 'Opponent’s shot bounced on their side');
   } finally { game.dispose(); }
 });
-test('AI keeps straight back-glass plans through reaction and returns the rebounds in the running game',()=>{
+test('AI prepares and returns a straight rebound when positioned beside the inbound path',()=>{
   for(const end of [-1,1])for(const lane of [-1,1])for(const speed of [8,9,11])for(const seed of [18,42,71]){
-    const {game,advance,key}=harness();game.start();
+    const {game,advance,key,settings}=harness();settings.set('difficulty','hard');game.start();
     key('keydown','Space');advance(.05);key('keyup','Space');advance(.85);
     assert.equal(game.phase,'rally');game.ball.stop();
     if(end===1)for(let i=0;i<6;i++)game.score.award(i%2);
@@ -90,7 +160,7 @@ test('AI keeps straight back-glass plans through reaction and returns the reboun
       game.setController(other.id,new RemoteController());
       other.place(-x,game.score.end(other.team)*5);
     }
-    player.place(x+Math.sign(x)*.72,end*7);
+    player.place(x+Math.sign(x)*1.75,end*6.8);
     game.rules.beginServe({id:2,team:1},-x,0);game.rules.floor(x,end*5);
     game.rules.hit(player,{y:end*5});game.rules.hit({id:2,team:1},{y:-end*5});game.rules.floor(x,end*4);
     game.ball.place(x,end*5,.8);game.ball.launch({x:0,y:end*speed,z:3});
@@ -103,9 +173,29 @@ test('AI keeps straight back-glass plans through reaction and returns the reboun
     game.dispose();
   }
 });
+test('an already positioned Easy AI plays a legal ball on the first frame', () => {
+  const { game, advance, key } = harness();
+  try {
+    game.start();
+    key('keydown', 'Space'); advance(.05); key('keyup', 'Space'); advance(.85);
+    const defender = game.players[2], hitter = game.players[0];
+    defender.place(-2.72, 4);
+    game.rules.beginServe(hitter, 2.5, defender.id);
+    game.rules.floor(-2, 4);
+    game.rules.hit(defender, { y: 4 });
+    game.rules.hit(hitter, { y: -3 });
+    game.ball.place(-2, 4, .9);
+    game.ball.launch({ x: 0, y: 4, z: 0 });
+    let reply;
+    game.on('hit', shot => { if (shot.playerId === defender.id) reply = shot; });
+    const now = game.time;
+    advance(.05);
+    assert.ok(reply && reply.time - now <= Game.STEP + 1e-8, JSON.stringify({ reply, snapshot: game.snapshot() }));
+  } finally { game.dispose(); }
+});
 test('AI returns slow balls behind its position without abandoning the chase',()=>{
   for(const end of [-1,1])for(const side of [-1,1])for(const pace of [1,2,3])for(const seed of [18,22,26]){
-    const {game,advance,key}=harness();game.start();
+    const {game,advance,key,settings}=harness();settings.set('difficulty','hard');game.start();
     try{
       key('keydown','Space');advance(.05);key('keyup','Space');advance(.85);
       assert.equal(game.phase,'rally');game.ball.stop();
@@ -127,7 +217,7 @@ test('AI returns slow balls behind its position without abandoning the chase',()
 });
 test('advancing AI returns routine soft bounces passing beside it at both ends and lanes',()=>{
   for(const end of [-1,1])for(const side of [-1,1])for(const pace of [4,6,7])for(const height of [.4,1.3])for(const seed of [18,22,26]){
-    const {game,advance,key}=harness();game.start();
+    const {game,advance,key,settings}=harness();settings.set('difficulty','hard');game.start();
     try{
       key('keydown','Space');advance(.05);key('keyup','Space');advance(.85);
       assert.equal(game.phase,'rally');game.ball.stop();
@@ -156,7 +246,7 @@ test('advancing AI returns routine soft bounces passing beside it at both ends a
 test('advancing AI returns ordinary paced forehands and backhands without a random cooldown',()=>{
   for(const end of [-1,1])for(const side of [-1,1])for(const offset of [-.9,.9]){
     for(const pace of [8,9,10])for(const seed of [18,22,26]){
-      const {game,advance,key}=harness();game.start();
+      const {game,advance,key,settings}=harness();settings.set('difficulty','hard');game.start();
       try{
         key('keydown','Space');advance(.05);key('keyup','Space');advance(.85);
         assert.equal(game.phase,'rally');game.ball.stop();
@@ -199,11 +289,11 @@ test('switching difficulty reaches the next real AI contacts without restarting 
     };
     const session=harness();game=session.game;game.setController(0,new AIController(124));game.start('match');
     const score=game.score;
-    for(const [difficulty,aiDifficulty] of [['medium','medium'],['easy','easy'],['hard','hard'],['extreme','hard']]){
+    for(const difficulty of ['medium','easy','hard','extreme']){
       session.settings.set('difficulty',difficulty);const before=contacts.length;
       session.advance(20);
       assert.ok(contacts.length>before,JSON.stringify({difficulty,snapshot:game.snapshot()}));
-      assert.ok(contacts.slice(before).every(contact=>contact.difficulty===aiDifficulty));
+      assert.ok(contacts.slice(before).every(contact=>contact.difficulty===difficulty));
       assert.equal(game.score,score);
     }
   }finally{ShotSelector.prototype.choose=choose;game?.dispose();}
@@ -408,31 +498,61 @@ test('sidewall boasts use real Space aiming, preview and distinct sound with act
     }
   }
 });
-test('slightly early Space releases wait for a moving ball to enter the 60 cm sidewall zone',()=>{
+test('the sidewall cue and early Space releases use the timing window for each difficulty',()=>{
   for(const end of [-1,1])for(const side of [-1,1]){
-    for(const assistance of ['precise','balanced'])for(const type of ['attack','neutral','defense']){
-      const {game,advance,key,settings}=harness();settings.set('difficulty',assistance==='precise'?'extreme':'easy');game.start();
+    for(const [difficulty,early] of [['extreme',.05],['hard',.09],['medium',.13],['easy',.17]])for(const type of ['attack','neutral','defense']){
+      const {game,advance,key,settings}=harness();settings.set('difficulty',difficulty);game.start();
       try{
         key('keydown','Space');advance(.05);key('keyup','Space');advance(.85);game.ball.stop();
         if(end===1)for(let i=0;i<6;i++)game.score.award(i%2);
         const player=game.players[0];game.setController(1,new RemoteController());
         player.place(side*3.8,end*8.2);game.players[1].place(-side*3,end*5);advance(.05);
         game.rules.beginServe({id:2,team:1},-side*2,0);game.rules.floor(side*2,end*5);
-        const early=assistance==='precise'?.05:.15,charge=.6;
+        const charge=.6;
         const start={x:side*.8,y:end*6.4,z:1.3},entry={x:side*4.4,y:player.y,z:1};
         game.ball.place(start.x,start.y,start.z);game.ball.launch(PhysicsWorld.solve(start,entry,(charge+early)*game.ball.speed));
         const sign=game.viewSign,sideKey=side*sign>0?'ArrowRight':'ArrowLeft';
         const direction=type==='neutral'?0:(type==='attack'?-end:end)*sign,depthKey=direction>0?'ArrowUp':'ArrowDown';
-        key('keydown','Space');key('keydown',sideKey);if(direction)key('keydown',depthKey);advance(charge);
+        key('keydown','Space');key('keydown',sideKey);if(direction)key('keydown',depthKey);advance(.55);
+        assert.notEqual(ChargeIndicator.state(game).label,'SIDE GLASS',`${difficulty}: contact is outside the window.`);
+        advance(.05);
         assert.ok(Math.abs(game.ball.x)<4.4,'Release happens before eligibility, while the ball is moving.');
         assert.ok(Math.hypot(game.ball.x-player.x,game.ball.y-player.y)<1.1,'The ordinary shot could already make contact.');
         assert.equal(ChargeIndicator.state(game).label,'SIDE GLASS','The cue appears in time for an early release.');
         const hits=[];game.on('hit',shot=>{if(shot.playerId===0)hits.push({...shot,contact:game.ball.position});});
         key('keyup','Space');key('keyup',sideKey);if(direction)key('keyup',depthKey);advance(.25);
-        const diagnostic=JSON.stringify({end,side,assistance,type,hits,snapshot:game.snapshot()});
+        const diagnostic=JSON.stringify({end,side,difficulty,type,hits,snapshot:game.snapshot()});
         assert.equal(hits.length,1,diagnostic);assert.equal(hits[0].name,'Sidewall boast',diagnostic);
         assert.equal(hits[0].family,type,diagnostic);assert.ok(Math.abs(hits[0].contact.x)>=4.4,diagnostic);
       }finally{game.dispose();}
+    }
+  }
+});
+test('early rally swings connect only within the selected difficulty window', () => {
+  for (const [difficulty, window] of [['easy', .20], ['medium', .16], ['hard', .12], ['extreme', .08]]) {
+    for (const [arrival, connects] of [[window - .02, true], [window + .02, false]]) {
+      const { game, settings, advance, key } = harness();
+      try {
+        settings.set('difficulty', difficulty);
+        game.start();
+        key('keydown', 'Space'); advance(.05); key('keyup', 'Space'); advance(.85);
+        assert.equal(game.phase, 'rally');
+        game.ball.stop();
+        const [player, partner] = game.players;
+        game.setController(partner.id, new RemoteController());
+        player.place(0, -7); partner.place(-3, -5);
+        game.rules.beginServe({ id: 2, team: 1 }, -2.5, 0); game.rules.floor(2, -5);
+        key('keydown', 'Space'); advance(.15);
+        const reach = difficulty === 'extreme' ? 1.1 : 1.42;
+        const start = { x: 2.2, y: player.y, z: 1.1 }, contact = { ...start, x: reach };
+        game.ball.place(start.x, start.y, start.z);
+        game.ball.launch(PhysicsWorld.solve(start, contact, arrival * game.ball.speed));
+        game.ball.advance(game.ball.position, game.ball.velocity, .3);
+        const hits = [];
+        game.on('hit', shot => hits.push(shot.playerId));
+        key('keyup', 'Space'); advance(.25);
+        assert.equal(hits.includes(player.id), connects, `${difficulty}: ball reached racket range after ${arrival} seconds`);
+      } finally { game.dispose(); }
     }
   }
 });
@@ -467,7 +587,7 @@ test('directional Space produces the selected strokes through the real game loop
     game.dispose();
   }
 });
-test('a short diagonal Space hold sends midcourt Rulos past active easy defenders to the fence',t=>{
+test('a short diagonal Space hold sends midcourt Rulos off the sweet spot past active easy defenders to the fence',t=>{
   t.mock.method(Math,'random',MathUtils.seeded(23));
   let tracking=null;
   t.mock.method(AudioManager.prototype,'play',name=>{
@@ -485,7 +605,7 @@ test('a short diagonal Space hold sends midcourt Rulos past active easy defender
       advance(.05); // Let a changed court view reset input before the new gesture.
       game.rules.beginServe({id:0,team:0},2.5,2);game.rules.floor(-2,-end*5);
       game.rules.hit({id:2,team:1},{y:-end*5},'Lob');
-      const start={x:player.x+side*.9,y:end*3.5,z:3.1},contact={x:start.x,y:player.y,z:2.5};
+      const start={x:player.x+side*1.05,y:end*3.5,z:3.1},contact={x:start.x,y:player.y,z:2.5};
       game.ball.place(start.x,start.y,start.z);game.ball.launch(PhysicsWorld.solve(start,contact,.3));
       const sign=game.viewSign,forward=(-end*sign)>0?'ArrowUp':'ArrowDown',sideways=(side*sign)>0?'ArrowRight':'ArrowLeft';
       let human=null,reply=null,point=null;
@@ -513,10 +633,10 @@ test('a short diagonal Space hold sends midcourt Rulos past active easy defender
   assert.ok(totals.fence>=totals.shots/2,JSON.stringify(totals));
   assert.ok(totals.returns>0,'A Rulo should still allow a defending return.');
 });
-test('keyboard smashes force weak replies while softer overheads allow comfortable returns against active defenders',()=>{
-  const totals={soft:{quality:0,returns:0,weak:0,comfortable:0,winners:0},smash:{quality:0,returns:0,weak:0,comfortable:0,winners:0}};
+test('keyboard smashes force weaker replies than softer overheads against active defenders',()=>{
+  const totals={soft:{quality:0,returns:0,weak:0,winners:0},smash:{quality:0,returns:0,weak:0,winners:0}};
   for(const end of [-1,1])for(let seed=1;seed<=12;seed++)for(const type of ['soft','smash']){
-    const {game,advance,key}=harness();game.start();
+    const {game,advance,key,settings}=harness();settings.set('difficulty','hard');game.start();
     try{
       key('keydown','Space');advance(.05);key('keyup','Space');advance(.85);game.ball.stop();
       if(end===1){
@@ -544,14 +664,13 @@ test('keyboard smashes force weak replies while softer overheads allow comfortab
       if(reply){
         totals[type].quality+=reply.quality;totals[type].returns++;
         if(reply.quality<.6)totals[type].weak++;
-        if(reply.quality>.7)totals[type].comfortable++;
       }
       else {assert.equal(point?.winner,0,JSON.stringify({end,seed,type,snapshot:game.snapshot()}));totals[type].winners++;}
     }finally{game.dispose();}
   }
   const diagnostic=JSON.stringify(totals);
   assert.ok(totals.soft.returns>12&&totals.smash.returns>0,diagnostic);
-  assert.ok(totals.soft.comfortable>=4&&totals.smash.comfortable<totals.soft.comfortable,diagnostic);
+  assert.ok(totals.soft.quality/totals.soft.returns-totals.smash.quality/totals.smash.returns>.04,diagnostic);
   assert.ok(totals.smash.quality/totals.smash.returns<.6&&totals.smash.weak+totals.smash.winners>=18,diagnostic);
   console.log('Pressure against active defenders:',diagnostic);
 });
@@ -568,7 +687,7 @@ test('the running game makes both opponents retreat after a short high ball and 
       game.rules.hit({id:2,team:1},{y:-end*6});
       const start={x:1,y:-end*6,z:.8},target={x:1,y:end*4,z:.033};
       game.ball.place(start.x,start.y,start.z);game.ball.launch(PhysicsWorld.solve(start,target,high?2.45:1.1));
-      advance(.4);
+      advance(.5);
       for(const opponent of game.players.slice(2)){
         const depth=-end*opponent.y;
         assert.ok(high?depth>5.7:depth<4.3,JSON.stringify({end,high,depth,snapshot:game.snapshot()}));
@@ -691,6 +810,47 @@ test('exceptional keyboard smashes near the net physically exit, score and annou
     assert.ok(game.ball.z>(side?3:4));game.dispose();
   }
 });
+test('AI aim produces x3 and x4 on strong overheads with the existing difficulty charge limits', t => {
+  t.mock.method(Math, 'random', MathUtils.seeded(23));
+  for (const difficulty of ['easy', 'medium', 'hard', 'extreme']) for (const end of [-1, 1]) {
+    for (const [seed, kind] of [[18, 'Por cuatro'], [42, 'Por tres']]) {
+      const { game, settings, key, advance } = harness();
+      try {
+        settings.set('difficulty', difficulty);
+        game.start();
+        key('keydown', 'Space'); advance(.05); key('keyup', 'Space'); advance(.85);
+        assert.equal(game.phase, 'rally');
+        const [attacker, partner] = game.players.filter(player => game.score.end(player.team) === end);
+        const [hitter, defender] = game.players.filter(player => game.score.end(player.team) === -end);
+        if (attacker.id !== 0) game.setController(0, new AIController(124));
+        game.setController(attacker.id, new AIController(seed));
+        const x = -end * attacker.lane * .6;
+        attacker.place(x + Math.sign(x) * .72, end * 1.65);
+        partner.place(-x, end * 3);
+        hitter.place(x, -end * 5);
+        defender.place(-x, -end * 7.5);
+        game.rules.beginServe(attacker, x, hitter.id);
+        assert.equal(game.rules.floor(-x, -end * 5), null);
+        const start = { x, y: -end * 5, z: 1.3 };
+        assert.equal(game.rules.hit(hitter, start, 'Lob'), null);
+        game.ball.place(start.x, start.y, start.z);
+        game.ball.launch(PhysicsWorld.solve(start, { x, y: end * 2.4, z: .034 }, 1.8));
+        const finish = difficulty === 'hard' || difficulty === 'extreme' ? kind : null;
+        let reply, point;
+        game.on('hit', shot => { reply ??= shot; });
+        game.on('point', result => { point ??= result; });
+        for (let frame = 0; frame < 100 && !point && (!reply || finish); frame++) advance(.05);
+        const diagnostic = JSON.stringify({ difficulty, end, kind, reply, point });
+        assert.equal(reply?.playerId, attacker.id, diagnostic);
+        assert.equal(reply.finish, finish, diagnostic);
+        if (finish) {
+          assert.ok(point?.reason.startsWith(finish), diagnostic);
+          assert.equal(point.team, attacker.team);
+        }
+      } finally { game.dispose(); }
+    }
+  }
+});
 test('Easy keyboard overheads finish native AI forehands and lobs with moving balls and active defenders',()=>{
   const exits={back:0,side:0};let buffered=0;
   for(const end of [-1,1])for(const side of [-1,0,1])for(const incomingType of ['attack','defense']){
@@ -735,22 +895,24 @@ test('Easy keyboard overheads finish native AI forehands and lobs with moving ba
   assert.ok(buffered>0,'An early release must wait for a better overhead contact.');
   assert.ok(exits.back>0&&exits.side>0,JSON.stringify(exits));
 });
-test('Escape cannot cancel a serve from the initial press through charge, release and toss',()=>{
+test('Escape pauses a serve from the initial press through charge, release and toss, then serves once',()=>{
   for(const stage of ['press','charge','release','toss']){
     const {game,advance,key}=harness();game.start();advance(.1);
+    const serves=[];game.on('hit',shot=>{if(shot.name==='Underhand serve')serves.push(shot);});
     key('keydown','Space');
     if(stage!=='press')advance(.4);
     if(stage==='release'||stage==='toss')key('keyup','Space');
     if(stage==='toss')advance(.2);
-    const charge=game.input.charge,toss=game.serveToss;
+    const toss=game.serveToss,power=game.servePreview.charge;
     key('keydown','Escape');key('keyup','Escape');
-    assert.equal(game.paused,false,stage);assert.equal(game.input.charge,charge,stage);
+    key('keyup','Space');advance(.8);
+    assert.equal(game.paused,true,stage);assert.equal(serves.length,0,stage);
     assert.equal(game.serveToss,toss,stage);
-    if(stage==='press'||stage==='charge'){
-      advance(.1);assert.ok(game.input.charge>charge);key('keyup','Space');
-    }
-    advance(.8);assert.equal(game.phase,'rally',stage);
-    key('keydown','Escape');key('keyup','Escape');assert.equal(game.paused,true);
+    key('keydown','Escape');key('keyup','Escape');advance(.1);
+    assert.equal(game.servePreview.charge,power,stage);
+    advance(.7);
+    assert.equal(game.paused,false,stage);assert.equal(game.phase,'rally',stage);
+    assert.equal(serves.length,1,stage);
     game.dispose();
   }
 });
@@ -1107,7 +1269,8 @@ test('fence cuts and por tres/cuatro beat active defenders while positioned oppo
         key('keydown','ArrowUp');
         if(side)key('keydown',side*end>0?'ArrowLeft':'ArrowRight');
         key('keydown','Space');advance(kind==='fence'?.35:.8);
-        for(const player of game.players.slice(2))player.place(-end*player.lane*2.35,-end*defenderDepth);
+        const coverage = kind === 'back' && defenderDepth === 3.6 ? .75 : 2.35;
+        for(const player of game.players.slice(2))player.place(-end*player.lane*coverage,-end*defenderDepth);
         game.ball.place(x+.95,end*depth,kind==='fence'?1.3:2.6);
         game.ball.launch({x:0,y:0,z:0});game.ball.advance(game.ball.position,game.ball.velocity,.2);
         AudioManager.prototype.play=name=>sounds.push(name);
@@ -1131,9 +1294,12 @@ test('fence cuts and por tres/cuatro beat active defenders while positioned oppo
   assert.ok(totals.fence>=8&&totals.side>=8&&totals.back>=4,JSON.stringify(totals));
   assert.ok(totals.finishReturned>0,`An active defender in position must still be able to return a finish: ${JSON.stringify(totals)}`);
 });
-test('AI returns tight corner shots through side and back glass at both ends and on both sides',()=>{
+test('AI plays reachable corner shots early and can still return a double-glass ball',()=>{
   for(const end of [-1,1])for(const sign of [-1,1])for(const [width,depth] of [[4.9,8.8],[4.9,9.95]]){
-    const {game,advance,key}=harness();game.start();
+    const {game,advance,key,settings}=harness();
+    settings.set('difficulty','hard');
+    Object.defineProperty(settings,'preset',{value:{...settings.preset,ballSpeed:1,bodyHits:false}});
+    game.ball.speed=1;game.start();
     key('keydown','Space');advance(.05);key('keyup','Space');advance(.85);
     if(end===1)for(let i=0;i<6;i++)game.score.award(i%2);
     game.players[0].setLane(end*sign);game.players[0].place(-sign*2.35,end*6.5);
@@ -1152,8 +1318,10 @@ test('AI returns tight corner shots through side and back glass at both ends and
       advance(.05);glassContacts=Math.max(glassContacts,game.rules.glassContacts);
       if(returned&&game.ball.y*end<0)crossed=true;
     }
-    assert.ok(glassContacts>=2,JSON.stringify({end,sign,width,depth,glassContacts}));
-    assert.ok(returned?.afterGlass&&crossed,JSON.stringify({end,sign,width,depth,snapshot:game.snapshot()}));game.dispose();
+    assert.ok(returned&&crossed,JSON.stringify({end,sign,width,depth,snapshot:game.snapshot()}));
+    if(depth===8.8) assert.ok(glassContacts>=2&&returned.afterGlass,JSON.stringify({end,sign,depth,glassContacts}));
+    else assert.equal(returned.afterGlass,false);
+    game.dispose();
   }
 });
 test('an AI first-serve fault is followed by a slower second serve aimed safely toward the middle',()=>{

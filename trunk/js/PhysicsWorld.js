@@ -130,10 +130,10 @@ export default class PhysicsWorld {
     if (rules?.result) ball.stop();
     return outside;
   }
-  predict(ball, end, maxTime = 3.4, initialBounces = 0) {
+  predict(ball, end, maxTime = 3.4, initialBounces = 0, aiProfile = null) {
     // A detached simulation includes the same drag, floor, net and wall rebounds as actual play.
     let p = ball.position, v = ball.velocity, bounces = initialBounces;
-    let backGlassContacts = 0, backGlassTime = 0, fenceContacts = 0, wallBeforeLanding = false;
+    let backGlassContacts = 0, backGlassTime = 0, fenceContacts = 0, glassContacts = 0, wallBeforeLanding = false;
     let lift = ball.spin.lift ?? 0;
     const samples = [];
     const speed = ball.speed ?? 1;
@@ -150,6 +150,15 @@ export default class PhysicsWorld {
         if (Math.abs(p[axis]) >= limit - Court.BALL_RADIUS) {
           const wall = this.#court.wallAt(axis, p.y, p.z);
           if (p.z > wall.height) return samples;
+          if (aiProfile) {
+            if (wall.material === 'fence') {
+              if (fenceContacts > 0) return samples;
+            } else {
+              if (++glassContacts > aiProfile.glass) return samples;
+              const straightBackGlass = axis === 'y' && Math.abs(v.x) <= Math.abs(v.y) * .32;
+              if (aiProfile.straightGlassOnly && !straightBackGlass) return samples;
+            }
+          }
           if (bounces === 0 && (p.y * end > 0 || wall.material === 'fence')) wallBeforeLanding = true;
           if (wall.material === 'glass' && axis === 'y' && bounces === 1 && p.y * end > 0) {
             backGlassContacts++; backGlassTime = time;

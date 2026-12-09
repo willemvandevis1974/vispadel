@@ -6,18 +6,19 @@ import SidewallBoast from './SidewallBoast.js';
 import Court from './Court.js';
 import AIShotVariation from './AIShotVariation.js';
 import AIShotPressure from './AIShotPressure.js';
+import AIProfile from './AIProfile.js';
 import ShotContactError from './ShotContactError.js';
 
 export default class ShotSelector {
   static SMASH_CHARGE = .42;
   static RULO = Object.freeze({ charge: .24, minAim: .65, fullDistance: 5.5, maxDistance: 7,
-    flight: .75, width: 4.5, depth: 3.6 });
+    flight: .75, width: 4.5, depth: 3.6, sideSpinRoom: 2.5 });
   static HIGH_CONTACT = 1.85;
   static MAX_CONTACT_HEIGHT = 3.15;
   static CONTROLLED_FINISH_DISTANCE_BONUS = 1;
   static EASY_OVERHEAD = Object.freeze({ contactHeight: 2, maxContactHeight: 4, lift: .55, waitTime: .22, flightFactor: .7 });
   static CLEAN_AIM = Object.freeze({ minQuality: .8, fullQuality: .95, bonus: .15 });
-  static WIDE_AIM = Object.freeze({ minInput: .85, reach: 4.6 });
+  static WIDE_AIM = Object.freeze({ minInput: .85, reach: 4.6, minQuality: .60, fullQuality: .78 });
   static LOB_AIM = Object.freeze({ fullAim: Math.SQRT1_2 });
   static LOB_POWER = Object.freeze({ controlledCharge: .6, fullRange: 18.7 });
   static DEFENSE_TOUCH = Object.freeze({ shortDepth: 1.9, fullCharge: .3 });
@@ -30,7 +31,7 @@ export default class ShotSelector {
   });
   static SMASH_FINISH = Object.freeze({
     netDistance: 2.2, contactHeight: 2.3, charge: .70, quality: .80,
-    flightTime: .17, sideRiseTime: .36, backRiseTime: .55
+    flightTime: .17, sideRiseTime: .36, backRiseTime: .55, sideAim: .45, backExitOffset: 1.5
   });
   static ASSISTANCE = Object.freeze({
     precise: { reach: 1.1, aimAssist: 0, error: 1, swingBuffer: .08 },
@@ -50,9 +51,9 @@ export default class ShotSelector {
     const quality = MathUtils.clamp(1 - Math.abs(MathUtils.distance(player, ball) - .72) * .6 - player.speed * .025, .3, 1);
     return MathUtils.clamp(quality * (1 - pressure * AIShotPressure.QUALITY_LOSS), .2, 1);
   }
-  static sidewallStatus(player, ball, rules, command, end, assistance = 'balanced') {
+  static sidewallStatus(player, ball, rules, command, end, assistance = 'balanced', swingBuffer = this.ASSISTANCE[assistance].swingBuffer) {
     const config = this.ASSISTANCE[assistance];
-    const wait = player.controller?.kind === 'ai' ? 0 : Math.min(command.life ?? config.swingBuffer, config.swingBuffer);
+    const wait = player.controller?.kind === 'ai' ? 0 : Math.min(command.life ?? swingBuffer, swingBuffer);
     return SidewallBoast.opportunity(player, ball, rules, command, end, config.reach, Math.max(0, wait));
   }
   static shotTuning(player, ball, seed = 23, difficulty = 'medium') {
@@ -98,8 +99,9 @@ export default class ShotSelector {
         Math.abs(ball.y) <= finish.netDistance + .3 && ball.y * end >= -.65 &&
         ball.z >= finish.contactHeight && ball.z <= finish.maxContactHeight &&
         command.charge >= finish.charge && this.contactQuality(player, ball) >= finish.quality;
-    const plan = qualified ? this.#planFinish(ball.position, command.aim, end, finish) : null;
-    return { threshold: finish.charge, kind: Math.abs(command.aim.x) > .45 ? 'Por tres' : 'Por cuatro', ready: Boolean(plan), plan };
+    const sideways = Math.abs(command.aim.x) > finish.sideAim;
+    const plan = qualified ? this.#planFinish(ball.position, command.aim.x, end, finish, sideways) : null;
+    return { threshold: finish.charge, kind: sideways ? 'Por tres' : 'Por cuatro', ready: Boolean(plan), plan };
   }
   shouldWaitForFinish(player, ball, rules, pending, end, difficulty) {
     const settings = ShotSelector.shotTuning(player, ball, this.#seed, difficulty).finish;
@@ -140,15 +142,26 @@ export default class ShotSelector {
     return { name, flight, spin, sideSpin, targetDepth };
   }
   choose(player, ball, rules, command, end, assistance = 'balanced', aiContext = {}) {
-    const pressure = player.controller?.kind === 'ai' ?
+    return this.#plan(player, ball, rules, command, end, assistance, aiContext, false);
+  }
+  previewAI(player, ball, rules, command, end, difficulty) {
+    return this.#plan(player, ball, rules, command, end, 'balanced', { difficulty }, true);
+  }
+  #plan(player, ball, rules, command, end, assistance, aiContext, preview) {
+    const ai = player.controller?.kind === 'ai';
+    const profile = ai ? AIProfile.forDifficulty(aiContext.difficulty) : null;
+    const pressure = ai ?
       (player.controller.contactPressure?.(player, ball, rules, aiContext.difficulty) ?? 0) : 0;
     // Reassess at actual racket contact: a buffered swing can arrive later and
     // better prepared than when it was requested, or become a desperate reach.
     if (pressure > AIShotPressure.BLOCK_PRESSURE) command = { ...command, type: 'defense', charge: pressure > AIShotPressure.LOB_PRESSURE ? .55 : .1 };
+    if (profile && command.type === 'attack' && command.charge > profile.attackCharge)
+      command = { ...command, charge: profile.attackCharge };
     const quality = ShotSelector.contactQuality(player, ball, pressure);
-    const contactPressure = player.controller?.kind === 'ai' ?
+    const contactPressure = ai ?
       (player.controller.contactPressure?.(player, ball, rules, 'easy') ?? 0) : 0;
     const finishContact = (shot, power = command.charge) => {
+      if (preview) return shot;
       const contact = ShotContactError.apply(shot.velocity, { player, ball, rules, command, pressure: contactPressure,
         difficulty: aiContext.difficulty, assistance: ShotSelector.ASSISTANCE[assistance].error, seed: this.#seed });
       return { ...shot, power, velocity: contact.velocity, contactError: contact.error, returnDifficulty: contact.severity };
@@ -170,7 +183,7 @@ export default class ShotSelector {
       ShotSelector.finishStatus(player, ball, rules, command, end, this.#seed, aiContext.difficulty) : null;
     if (finish?.ready) {
       return finishContact({ name, ...finish.plan,
-        quality, family: command.type, finish: Math.abs(command.aim.x) > .45 ? 'Por tres' : 'Por cuatro' });
+        quality, family: command.type, finish: finish.kind });
     }
     const config = ShotSelector.ASSISTANCE[assistance];
     const timingError = (1 - quality) * config.error;
@@ -183,12 +196,14 @@ export default class ShotSelector {
     // only 0.707 sideways input; let that gesture use the full lateral range.
     const lateralInput = name === 'Lob' ? MathUtils.clamp(aimX / ShotSelector.LOB_AIM.fullAim, -1, 1) : aimX;
     let lateralAim = MathUtils.clamp(lateralInput * 3.5 * (1 + cleanAim.bonus * cleanContact), -4.45, 4.45);
-    // Reserve the extra width for deliberate sideways aim on a clean contact.
+    // Keep deliberate sideways aim available on ordinary playable contacts.
+    // The usual timing and mishit penalties still apply to stretched shots.
     const wide = ShotSelector.WIDE_AIM;
     const wideInput = MathUtils.clamp((Math.abs(aimX) - wide.minInput) / (1 - wide.minInput), 0, 1);
-    const wideAim = name === 'Lob' ? 0 : wideInput * cleanContact;
+    const wideContact = MathUtils.clamp((quality - wide.minQuality) / (wide.fullQuality - wide.minQuality), 0, 1);
+    const wideAim = name === 'Lob' ? 0 : wideInput * (!ai && !attack && !defense ? wideContact : cleanContact);
     lateralAim = MathUtils.lerp(lateralAim, Math.sign(aimX) * wide.reach, wideAim);
-    lateralAim += (this.#random() - 0.5) * timingError * 3.6;
+    if (!preview) lateralAim += (this.#random() - 0.5) * timingError * 3.6;
     lateralAim = MathUtils.lerp(lateralAim, MathUtils.clamp(lateralAim, -3.95, 3.95), config.aimAssist);
     if (name === 'Lob') {
       const power = ShotSelector.LOB_POWER;
@@ -211,7 +226,8 @@ export default class ShotSelector {
     if (name !== 'Lob') {
       const fence = tuning.fence;
       const wide = MathUtils.clamp((Math.abs(aimX) - fence.minAim) / (fence.fullAim - fence.minAim), 0, 1);
-      const contact = MathUtils.clamp((quality - fence.minQuality) / (fence.fullQuality - fence.minQuality), 0, 1);
+      const contact = name === 'Rulo' && !ai ? wideContact :
+        MathUtils.clamp((quality - fence.minQuality) / (fence.fullQuality - fence.minQuality), 0, 1);
       // Give a Rulo enough penetration to clear the net on a quicker flight,
       // then reach the mesh soon after bouncing instead of hanging for a volley.
       const range = name === 'Rulo' ? ShotSelector.RULO : fence;
@@ -231,11 +247,18 @@ export default class ShotSelector {
     const sideLimit = Court.HALF_WIDTH - Court.BALL_RADIUS;
     const sideRoom = sideLimit - Math.sign(lateralAim) * ball.x;
     const targetX = ball.x + lateralAim / sideLimit * sideRoom;
+    // Leave room for the curve when a Rulo starts close to the aimed sideline.
+    if (name === 'Rulo') sideSpin *= MathUtils.clamp(sideRoom / ShotSelector.RULO.sideSpinRoom, 0, 1);
     let target = { x: targetX, y: -end * MathUtils.clamp(targetDepth, 1, name === 'Lob' ? Infinity : 9.3), z: 0.034 };
-    if (player.controller?.kind === 'ai') {
+    if (ai && !preview) {
       const varied = this.#aiVariation.vary(target, flight, { ...aiContext, name, player, end, quality, pressure, wideAim });
       target = varied.target; flight = varied.flight;
     }
+    if (attack && profile) {
+      const firmSwing = MathUtils.clamp((charge - .15) / .50, 0, 1);
+      flight /= MathUtils.lerp(1, profile.attackPace, firmSwing);
+    }
+    if (ai && command.minimumFlight) flight = Math.max(flight, command.minimumFlight);
     // Choose a sensible intended arc. Actual contact errors are applied below,
     // after this solver, so a mishit can hit the net or enclosure naturally.
     let velocity;
@@ -280,9 +303,13 @@ export default class ShotSelector {
     const ratio = 1 + PhysicsWorld.DRAG * y / vy;
     return ratio > 0 ? -Math.log(ratio) / PhysicsWorld.DRAG : -1;
   }
-  static #planFinish(start, aim, end, settings) {
-    const sideways = Math.abs(aim.x) > .45, axis = sideways ? 'x' : 'y';
-    const exit = sideways ? { x: Math.sign(aim.x) * Court.HALF_WIDTH, y: -end * 5.55 } : { x: start.x, y: -end * Court.HALF_LENGTH };
+  static #planFinish(start, aimX, end, settings, sideways) {
+    const axis = sideways ? 'x' : 'y';
+    const side = Math.sign(aimX);
+    const backRoom = Math.max(0, Court.HALF_WIDTH - 2 * Court.BALL_RADIUS - side * start.x);
+    const backOffset = aimX / settings.sideAim * Math.min(settings.backExitOffset, backRoom);
+    const exit = sideways ? { x: side * Court.HALF_WIDTH, y: -end * 5.55 } :
+      { x: start.x + backOffset, y: -end * Court.HALF_LENGTH };
     const integral = time => (1 - Math.exp(-PhysicsWorld.DRAG * time)) / PhysicsWorld.DRAG;
     // Find a legal steep bounce, then check the ordinary rebound can actually
     // clear the enclosure. Lower/deeper contacts need a steeper, faster smash.

@@ -438,6 +438,53 @@ test('a game-winning point updates the scoreboard and its announcement', () => {
   game.dispose();
 });
 
+test('Escape opens the menu and leaving restores the start screen on desktop and phones', () => {
+  for (const touch of [false, true]) {
+    const { game, settings, get, advance } = harness({ width: touch ? 390 : 1100, height: 800, touch });
+    const menu = get('menu-dialog');
+    const escape = target => {
+      const event = Object.assign(new Event('keydown', { cancelable: true }), { key: 'Escape', code: 'Escape' });
+      Object.defineProperty(event, 'target', { value: target });
+      window.dispatchEvent(event);
+    };
+    try {
+      escape(get('play-button'));
+      assert.equal(menu.open, true);
+      assert.equal(get('leave-button').hidden, true);
+      get('resume-button').click();
+
+      settings.set('playerName', 'Marée');
+      settings.set('participation', touch ? 'watch' : 'play');
+      get('play-button').click();
+      game.score.award(0);
+      if (touch) get('phone-menu').click();
+      else escape(get('sound-button'));
+      assert.equal(menu.open, true);
+      assert.equal(game.paused, true);
+      assert.equal(get('leave-button').hidden, false);
+
+      get('leave-button').click();
+      advance(.2);
+      assert.equal(menu.open, false);
+      assert.equal(game.phase, 'ready');
+      assert.equal(game.paused, false);
+      assert.equal(game.time, 0);
+      assert.equal(game.input.enabled, false);
+      assert.equal(game.spectating, false);
+      assert.equal(get('welcome').hidden, false);
+      assert.equal(get('touch-controls').hidden, true);
+      assert.equal(document.activeElement, get('play-button'));
+      assert.equal(game.players[0].name, 'Marée');
+      assert.equal(get('welcome-participation').value, touch ? 'watch' : 'play');
+
+      get('play-button').click();
+      assert.equal(game.phase, 'serve');
+      assert.equal(game.spectating, touch);
+      assert.deepEqual(game.score.points, [0, 0]);
+    } finally { game.dispose(); }
+  }
+});
+
 test('the phone menu exposes mute and volume, while desktop sound toggling stays synchronized', () => {
   const { game, settings, get } = harness();
   get('play-button').click(); get('phone-menu').click();
@@ -462,17 +509,63 @@ test('one difficulty choice is shared by the welcome screen and phone and deskto
     get('play-button').click(); get(touch ? 'phone-menu' : 'menu-button').click();
     const score = game.score;
     assert.equal(menu.value, 'hard'); assert.equal(game.ball.speed, 1.2);
-    for (const [difficulty, assistance, hits] of [
-      ['extreme', 'Precise', 'on'], ['medium', 'Balanced', 'off'], ['hard', 'Balanced', 'on'], ['easy', 'Balanced', 'off']
+    for (const [difficulty, assistance, swingMs, hits] of [
+      ['extreme', 'Precise', 80, 'on'], ['medium', 'Balanced', 160, 'off'], ['hard', 'Balanced', 120, 'on'], ['easy', 'Balanced', 200, 'off']
     ]) {
       menu.value = difficulty; menu.dispatchEvent(new Event('change'));
       assert.equal(settings.get('difficulty'), difficulty); assert.equal(welcome.value, difficulty);
       assert.equal(game.score, score); assert.equal(game.paused, true);
       assert.match(get('rally-count').textContent, new RegExp(difficulty.toUpperCase()));
       assert.ok(get('difficulty-description').textContent.includes(`${assistance} assistance`));
+      assert.ok(get('difficulty-description').textContent.includes(`Swing window ${swingMs} ms`));
       assert.ok(get('difficulty-description').textContent.includes(`Body hits ${hits}`));
       assert.match(get('guide-body-rule').textContent, hits === 'on' ? /loses the point/ : /ignored/);
     }
     get('resume-button').click(); assert.equal(game.paused, false); game.dispose();
   }
+});
+
+test('phone setup switches between four AI players and human doubles with a separate partner level', () => {
+  const { game, settings, get, advance } = harness();
+  const select = (id, value) => {
+    const element = get(id);
+    element.value = value;
+    element.dispatchEvent(new Event('change'));
+  };
+  try {
+    settings.set('playerName', 'My fish');
+    settings.set('playerSide', 'left');
+    select('welcome-partner-difficulty', 'hard');
+    select('welcome-participation', 'watch');
+    assert.equal(get('menu-partner-difficulty').value, 'hard');
+    assert.equal(get('welcome-side-row').hidden, true);
+    assert.equal(get('play-label').textContent, 'Watch the game');
+    get('play-button').click();
+    assert.ok(game.players.every(player => player.controller.kind === 'ai'));
+    assert.equal(get('touch-controls').hidden, false);
+    assert.equal(get('touch-move').hidden, true);
+    assert.equal(get('touch-hits').hidden, true);
+    assert.equal(get('phone-score-label').textContent, 'REEF · TIDE');
+    assert.doesNotMatch(get('roster-0').textContent, /\(you\)|My fish/);
+    advance(2);
+    assert.equal(game.stats.hits, 1);
+    get('phone-menu').click();
+    select('menu-participation', 'play');
+    select('menu-partner-difficulty', 'extreme');
+    assert.equal(get('welcome-partner-difficulty').value, 'extreme');
+    get('resume-button').click();
+    assert.equal(game.spectating, true);
+    assert.equal(game.input.enabled, false);
+    get('phone-menu').click();
+    get('restart-button').click();
+    assert.equal(game.spectating, false);
+    assert.equal(game.input.enabled, true);
+    assert.equal(game.players[0].controller.kind, 'human');
+    assert.equal(game.players[0].name, 'My fish');
+    assert.equal(game.players[0].lane, -1);
+    assert.equal(get('touch-move').hidden, false);
+    assert.equal(get('touch-hits').hidden, false);
+    assert.equal(settings.partnerDifficulty, 'extreme');
+    assert.equal(game.ball.speed, 1);
+  } finally { game.dispose(); }
 });

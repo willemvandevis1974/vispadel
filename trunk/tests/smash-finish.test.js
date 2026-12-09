@@ -7,7 +7,7 @@ import RallyRules from '../js/RallyRules.js';
 import PhysicsWorld from '../js/PhysicsWorld.js';
 import ShotSelector from '../js/ShotSelector.js';
 
-function smash({ end = -1, x = .72, side = 0, depth = .8, height = 2.8,
+function smash({ end = -1, x = .72, side = 0, aimX = side * Math.SQRT1_2, depth = .8, height = 2.8,
   charge = .95, distance = .72, speed = 0, type = 'attack', wall = false, assistance = 'balanced', difficulty = 'medium' } = {}) {
   const court = new Court(), score = new Scoreboard(), ball = new Ball();
   if (end === 1) for (let i = 0; i < 4; i++) score.award(0);
@@ -17,7 +17,7 @@ function smash({ end = -1, x = .72, side = 0, depth = .8, height = 2.8,
   rules.beginServe({ id: 2, team: 1 }, 2.5, 0); rules.floor(-2, end * 5);
   rules.hit(player, ball);
   if (wall) { rules.floor(0, -end * 5); rules.wall(0, -end * 10, 'glass'); }
-  const aim = { x: side * Math.SQRT1_2, y: -end * (side ? Math.SQRT1_2 : 1) };
+  const aim = { x: aimX, y: -end * Math.sqrt(1 - aimX ** 2) };
   const shot = new ShotSelector(23).choose(player, ball, rules, { type, charge, aim }, end, assistance, { difficulty });
   // The selection itself must not change scoring or bypass the ordinary hit rules.
   rules.beginServe({ id: 2, team: 1 }, 2.5, 0); rules.floor(-2, end * 5);
@@ -56,6 +56,27 @@ test('smash finish still requires net position, high contact, power and good con
   ]) {
     const flight = smash({ end, ...context }); flight.advance();
     assert.doesNotMatch(flight.rules.result?.reason ?? '', /^Por (tres|cuatro)/, JSON.stringify(context));
+  }
+});
+
+test('slightly angled por cuatro smashes follow the aim and still clear the back wall', () => {
+  for (const end of [-1, 1]) for (const side of [-1, 1]) {
+    for (const x of [side * -3.8, .72, side * 4.8]) {
+      let previousOffset = 0;
+      for (const amount of [.15, .45]) {
+        const flight = smash({ end, x, aimX: side * amount });
+        const { ball, shot, rules, events } = flight;
+        const diagnostic = JSON.stringify({ end, x, side, amount, shot });
+        assert.equal(shot.finish, 'Por cuatro', diagnostic);
+        flight.advance();
+        assert.deepEqual(events.map(event => event.type), ['bounce'], diagnostic);
+        assert.match(rules.result?.reason ?? '', /^Por cuatro/, diagnostic);
+        const offset = (rules.call.position.x - x) * side;
+        assert.ok(offset > previousOffset && offset <= 1.5, diagnostic);
+        assert.ok(Math.abs(ball.x) < Court.HALF_WIDTH - Court.BALL_RADIUS, diagnostic);
+        previousOffset = offset;
+      }
+    }
   }
 });
 

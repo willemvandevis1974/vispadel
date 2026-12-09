@@ -42,7 +42,7 @@ test('AI occasionally chooses a real backwall boast at either end and lane, acro
   }
 });
 
-test('AI boasts retain normal reaction, chase, receiving, pressure and glass-wait restrictions', () => {
+test('AI boasts respect approach, teammate coverage, receiving rules, pressure and glass plans', () => {
   const variants = [
     f => { f.player.velocity.y = 0; f.player.speed = 0; },
     f => { f.player.velocity.y *= -1; },
@@ -97,11 +97,12 @@ test('a moving AI chases, stops and returns through its back glass with live phy
       if (returned && type === 'glass' && point.axis === 'y' && point.y * end > 0) glass = true;
       if (returned && type === 'bounce' && point.y * end < 0) landed = true;
     }, () => .5);
-    const planner = new InterceptionPlanner();
+    const planner = new InterceptionPlanner(), difficulty = 'hard';
     for (let step = 0; step < 420 && !rules.result && !landed; step++) {
       if (!returned) {
-        const plan = planner.choose([player], physics.predict(ball, end, 3.5, rules.bounces), ball, end);
-        player.update({ player, end, ball, rules, phase: 'rally', ...plan }, 1 / 120, 'balanced');
+        const path = physics.predict(ball, end, 3.5, rules.bounces);
+        const plan = planner.choose([player], path, ball, end, () => ({ path, difficulty }));
+        player.update({ player, end, ball, rules, difficulty, phase: 'rally', ...plan }, 1 / 120, 'balanced');
         if (player.pending) {
           const pending = player.pending, shot = new ShotSelector().choose(player, ball, rules, pending, end);
           assert.equal(shot.name, 'Contrapared');

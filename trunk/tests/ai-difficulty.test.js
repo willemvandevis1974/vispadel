@@ -8,15 +8,16 @@ import Ball from '../js/Ball.js';
 import Court from '../js/Court.js';
 import Scoreboard from '../js/Scoreboard.js';
 import RallyRules from '../js/RallyRules.js';
+import Player from '../js/Player.js';
 
 function context(end = -1, difficulty = 'medium') {
   return { name: 'Lob', player: { team: 0 }, end, quality: .9, difficulty,
     opponents: [{ id: 2, team: 1, x: 2, y: -end * 3 }, { id: 3, team: 1, x: -2, y: -end * 5 }] };
 }
 
-test('all AI levels vary placement, with more attackable mistakes on Easy and some remaining on Hard', () => {
+test('all AI levels vary placement, with more attackable mistakes on Easy and some remaining on Extreme', () => {
   const counts = {};
-  for (const difficulty of ['easy', 'medium', 'hard']) {
+  for (const difficulty of ['easy', 'medium', 'hard', 'extreme']) {
     const variation = new AIShotVariation(71), stats = { short: 0, loose: 0, normal: 0 }, targets = new Set();
     for (let i = 0; i < 1200; i++) {
       const result = variation.vary({ x: 0, y: 8.45, z: .034 }, 2.45, context(-1, difficulty));
@@ -30,8 +31,10 @@ test('all AI levels vary placement, with more attackable mistakes on Easy and so
     assert.ok(stats.normal > 100 && stats.short > 20 && stats.loose > 10, JSON.stringify({ difficulty, stats }));
     assert.ok(targets.size > 1100);
   }
-  assert.ok(counts.easy.short > counts.medium.short && counts.medium.short > counts.hard.short, JSON.stringify(counts));
-  assert.ok(counts.easy.loose > counts.medium.loose && counts.medium.loose > counts.hard.loose, JSON.stringify(counts));
+  for (const [easier, harder] of [['easy', 'medium'], ['medium', 'hard'], ['hard', 'extreme']]) {
+    assert.ok(counts[easier].short > counts[harder].short, JSON.stringify(counts));
+    assert.ok(counts[easier].loose > counts[harder].loose, JSON.stringify(counts));
+  }
 });
 
 test('AI variation is repeatable for a seed, mirrors at both ends and retains ordinary successful shots', () => {
@@ -105,26 +108,67 @@ test('loose returns travel within racket reach of an opposing player instead of 
 test('AI difficulty does not change human, gamepad or remote shot selection', () => {
   for (const kind of ['human', 'gamepad', 'remote']) {
     const easy = shot(-1, 'easy', new ShotSelector(71), 'defense', kind).result;
-    for (const difficulty of ['medium', 'hard']) assert.deepEqual(shot(-1, difficulty, new ShotSelector(71), 'defense', kind).result, easy);
+    for (const difficulty of ['medium', 'hard', 'extreme']) assert.deepEqual(shot(-1, difficulty, new ShotSelector(71), 'defense', kind).result, easy);
   }
 });
 
-test('difficulty persists as one setting and resolves the four exact presets', () => {
+test('AI movement uses the level cap and brakes before reversing, with regular movement for human controls', () => {
+  for (const [kind, difficulty, limit] of [
+    ['ai', 'easy', 2], ['ai', 'medium', 2.5], ['ai', 'hard', 3.4], ['ai', 'extreme', 4.4], ['human', 'easy', 4.4]
+  ]) {
+    let direction = 1;
+    const controller = { kind, reset() {}, sample: () => ({ move: { x: 0, y: direction }, aim: { x: 0, y: 0 } }) };
+    const player = new Player({ id: 2, team: 1, lane: -1, controller });
+    player.place(2, 1);
+    const tick = () => player.update({ end: 1, phase: 'rally', difficulty }, 1 / 120, 'balanced');
+    for (let frame = 0; frame < 100; frame++) tick();
+    assert.ok(Math.abs(player.speed - limit) < .001);
+    direction = -1;
+    for (let frame = 0; frame < 6; frame++) tick();
+    assert.ok(player.velocity.y > 0);
+    for (let frame = 0; frame < 24; frame++) tick();
+    assert.ok(player.velocity.y < -limit * .89);
+  }
+});
+
+test('an easy AI smash keeps its stroke and loses pace while a hard AI can use more charge', () => {
+  const { ball, player } = shot(-1, 'easy');
+  ball.place(.72, -4.5, 2.5);
+  const attacker = { ...player, y: -4.5 };
+  const rules = { bounces: 1, wallRebound: false };
+  const command = { type: 'attack', charge: .9, aim: { x: 0, y: .3 } };
+  const smash = difficulty => new ShotSelector(71).choose(attacker, ball, rules, command, -1, 'balanced', { difficulty });
+  const easy = smash('easy'), medium = smash('medium'), hard = smash('hard');
+  for (const result of [easy, medium, hard]) assert.equal(result.name, 'Smash');
+  assert.ok(easy.power < medium.power && medium.power < hard.power);
+  assert.ok(Math.abs(easy.velocity.y) < Math.abs(medium.velocity.y) && Math.abs(medium.velocity.y) < Math.abs(hard.velocity.y));
+});
+
+test('difficulty resolves the four presets and an independent partner level persists', () => {
   let saved = null; const storage = { getItem: () => saved, setItem: (_key, value) => { saved = value; } };
   const settings = new Settings(storage); assert.equal(settings.get('difficulty'), 'easy');
-  for (const [difficulty, assistance, aiDifficulty, ballSpeed, bodyHits] of [
-    ['easy', 'balanced', 'easy', 1, false],
-    ['medium', 'balanced', 'medium', 1.10, false],
-    ['hard', 'balanced', 'hard', 1.20, true],
-    ['extreme', 'precise', 'hard', 1.30, true]
+  for (const [difficulty, assistance, swingBuffer, aiDifficulty, ballSpeed, bodyHits] of [
+    ['easy', 'balanced', .20, 'easy', 1, false],
+    ['medium', 'balanced', .16, 'medium', 1.10, false],
+    ['hard', 'balanced', .12, 'hard', 1.20, true],
+    ['extreme', 'precise', .08, 'extreme', 1.30, true]
   ]) {
     settings.set('difficulty', difficulty);
-    assert.deepEqual(settings.preset, { assistance, aiDifficulty, ballSpeed, bodyHits });
+    assert.deepEqual(settings.preset, { assistance, swingBuffer, aiDifficulty, ballSpeed, bodyHits });
     const restored = new Settings(storage);
     assert.equal(restored.get('difficulty'), difficulty); assert.deepEqual(restored.preset, settings.preset);
+    assert.equal(restored.partnerDifficulty, aiDifficulty);
   }
   for (const invalid of ['impossible', 'constructor', true, null]) {
     settings.set('difficulty', invalid); assert.equal(settings.get('difficulty'), 'extreme');
     saved = JSON.stringify({ difficulty: invalid }); assert.equal(new Settings(storage).get('difficulty'), 'easy');
   }
+  settings.set('partnerDifficulty', 'easy');
+  settings.set('participation', 'watch');
+  const restored = new Settings(storage);
+  assert.equal(restored.get('participation'), 'watch');
+  assert.equal(restored.partnerDifficulty, 'easy');
+  assert.equal(restored.preset.aiDifficulty, 'extreme');
+  restored.set('partnerDifficulty', 'match');
+  assert.equal(restored.partnerDifficulty, 'extreme');
 });

@@ -621,6 +621,11 @@ kbd {
   justify-content:space-between;
   gap:10px
 }
+#leave-button {
+  margin-left:auto;
+  padding-inline:8px;
+  white-space:nowrap
+}
 .close-button {
   background:transparent;
   font-size:27px;
@@ -1333,7 +1338,23 @@ select option {
   .welcome .intro br { display:none }
   .welcome .mode-picker label>span { padding:7px 10px }
   .welcome .mode-picker legend { margin-bottom:6px }
-  .welcome .welcome-setting-row { margin:6px 0 }
+  .welcome-options {
+    display:grid;
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    gap:0 12px;
+    margin:4px 0
+  }
+  .welcome .welcome-setting-row {
+    display:grid;
+    gap:0;
+    margin:0
+  }
+  .welcome .welcome-setting-row select {
+    width:100%;
+    text-align:left;
+    background-position:right 4px center;
+    padding-right:17px
+  }
   .welcome .primary-button { min-height:40px }
   #welcome-guide { margin-top:2px }
 }
@@ -1583,6 +1604,16 @@ body:not(.welcoming) .phone-layout:not(.phone-portrait) .touch-controls:not([hid
 .phone-layout:not(.phone-portrait) .touch-center { position:absolute; right:0; bottom:4px; width:96px }
 .phone-layout:not(.phone-portrait) #phone-score-points { font-size:23px }
 .phone-layout:not(.phone-portrait) #touch-hit strong { font-size:16px }
+body:not(.welcoming) .phone-layout.spectating .touch-controls:not([hidden]) {
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  padding-top:0;
+}
+.phone-layout.spectating .touch-center {
+  position:static;
+  width:auto
+}
 .phone-layout .panel-dialog,.phone-layout .guide-dialog { max-height:calc(100dvh - var(--phone-safe-top) - var(--phone-safe-bottom) - 24px) }
 .phone-layout .panel-dialog button,.phone-layout .guide-dialog button { min-height:44px }
 .phone-layout .guide-controls kbd { display:none }

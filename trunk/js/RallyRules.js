@@ -25,6 +25,7 @@ export default class RallyRules {
   constructor(court, score) { this.#court = court; this.#score = score; }
   get lastTeam() { return this.#lastTeam; }
   get lastPlayer() { return this.#lastPlayer; }
+  get lastStroke() { return this.#lastStroke; }
   get bounces() { return this.#bounces; }
   get landed() { return this.#landed; }
   get service() { return this.#service; }

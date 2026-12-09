@@ -1,17 +1,13 @@
 import MathUtils from './MathUtils.js';
+import AIProfile from './AIProfile.js';
 
 /** Bounded placement mistakes, sampled once at actual AI racket contact. */
 export default class AIShotVariation {
-  static LEVELS = Object.freeze({
-    easy: Object.freeze({ shortLob: .38, looseReturn: .24, depthSpread: 1, sideSpread: .7 }),
-    medium: Object.freeze({ shortLob: .22, looseReturn: .12, depthSpread: .6, sideSpread: .4 }),
-    hard: Object.freeze({ shortLob: .08, looseReturn: .04, depthSpread: .25, sideSpread: .18 })
-  });
   #random;
   constructor(seed = 1471) { this.#random = MathUtils.seeded(seed); }
 
   vary(target, flight, { name, player, opponents = [], end, quality = 1, pressure: incomingPressure = 0, difficulty = 'easy', wideAim = 0 }) {
-    const level = AIShotVariation.LEVELS[difficulty] ?? AIShotVariation.LEVELS.easy;
+    const level = AIProfile.forDifficulty(difficulty);
     const pressure = 1 + (1 - MathUtils.clamp(quality, 0, 1)) * .6 + incomingPressure * .9;
     const spread = () => this.#random() + this.#random() - 1;
     let x = target.x + spread() * level.sideSpread * pressure;

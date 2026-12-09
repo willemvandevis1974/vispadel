@@ -53,11 +53,16 @@ test('quicker net volleys still clear the net and bounce at their intended place
   }
 });
 
-test('a short keyboard volley can beat active defenders and can still be returned from deeper coverage', t => {
-  for (const defenderDepth of [2.5, 4.5]) {
+test('active defenders need deeper coverage on Easy to return a fast angled keyboard volley', t => {
+  for (const [difficulty, defenderDepth, coverage, canReturn] of [
+    ['easy', 2.5, 1, false], ['easy', 4.5, 1, false], ['easy', 5.5, 2.9, true], ['hard', 4.5, 1, true]
+  ]) {
     const random = t.mock.method(Math, 'random', MathUtils.seeded(23));
-    const { game, key, advance } = harness();
+    const { game, key, advance, settings } = harness();
     try {
+      settings.set('difficulty', difficulty);
+      Object.defineProperty(settings, 'preset', { value: { ...settings.preset, ballSpeed: 1, bodyHits: false } });
+      game.ball.speed = 1;
       game.start(); key('keydown', 'Space'); advance(.05); key('keyup', 'Space'); advance(.85);
       assert.equal(game.phase, 'rally');
       const player = game.players[0], end = game.score.end(0);
@@ -65,7 +70,7 @@ test('a short keyboard volley can beat active defenders and can still be returne
       game.players[1].place(-3, end * 5);
       for (const opponent of game.players.slice(2)) {
         assert.equal(opponent.controller.kind, 'ai');
-        opponent.place(opponent.lane, -end * defenderDepth);
+        opponent.place(end * opponent.lane * coverage, -end * defenderDepth);
       }
       game.rules.beginServe({ id: 2, team: 1 }, 2.5, 0); game.rules.floor(-2, end * 5);
       game.rules.hit(player, { y: end * 5 }); game.rules.hit({ id: 2, team: 1 }, { y: -end * 5 });
@@ -85,8 +90,8 @@ test('a short keyboard volley can beat active defenders and can still be returne
       assert.ok(contact.pace > 10.8 && contact.pace < 11.5, JSON.stringify(contact));
       key('keyup', 'ArrowRight'); key('keyup', forward);
       for (let frame = 0; frame < 32 && game.phase === 'rally' && !returnShot; frame++) advance(.05);
-      const diagnostic = JSON.stringify({ defenderDepth, returnShot, snapshot: game.snapshot() });
-      if (defenderDepth === 2.5) {
+      const diagnostic = JSON.stringify({ difficulty, defenderDepth, returnShot, snapshot: game.snapshot() });
+      if (!canReturn) {
         assert.equal(returnShot, undefined, diagnostic);
         assert.equal(game.rules.result?.reason, 'Double bounce', diagnostic);
         assert.equal(game.rules.result.winner, 0, diagnostic);

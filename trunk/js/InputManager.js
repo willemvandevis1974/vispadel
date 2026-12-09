@@ -52,8 +52,15 @@ export default class InputManager {
     return button ? this.#command({ button, charge: this.charge, aim: this.#direction(this.preparing) }, end) : null;
   }
   #key(event, down) {
+    if (down && (event.key === 'Escape' || event.code === 'Escape')) {
+      if (event.defaultPrevented || event.isComposing) return;
+      if (event.repeat) { event.preventDefault(); return; }
+      // Let the active modal handle Escape through its native cancel event.
+      if (event.target.closest?.('dialog[open]')) return;
+      event.preventDefault(); this.#onPause();
+      return;
+    }
     if (['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON'].includes(event.target.tagName)) return;
-    if (event.code === 'Escape' && down && !event.repeat) { this.#onPause(); return; }
     const supported = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight', 'Space'];
     if (!supported.includes(event.code) || !this.#enabled) return;
     event.preventDefault();

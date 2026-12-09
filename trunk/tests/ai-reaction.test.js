@@ -2,83 +2,80 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import AIController from '../js/AIController.js';
 import Ball from '../js/Ball.js';
+import AIBallRead from '../js/AIBallRead.js';
+import InterceptionPlanner from '../js/InterceptionPlanner.js';
 
-function reaction(seed, difficulty) {
-  const ai = new AIController(seed), ball = new Ball();
-  const player = { id: 2, team: 1, lane: -1, x: 2.35, y: 3.6, velocity: { x: 0, y: 0 } };
-  ball.place(0, -2, 1); ball.launch({ x: 4, y: 8, z: 2 });
-  const context = { player, ball, difficulty, phase: 'rally', end: 1, chaser: 2,
-    intercept: { x: 4.2, y: 2.5, z: 1 }, rules: { lastTeam: 0, service: false } };
-  let first = null;
-  for (let i = 0; i < 90; i++) {
-    const command = ai.sample(context, .005);
-    if (Math.hypot(command.move.x, command.move.y) > 0) { first = ball.age; break; }
-    assert.equal(command.shot, null);
-    ball.advance(ball.position, ball.velocity, .005);
-  }
-  assert.notEqual(first, null);
-  return first;
-}
-
-test('AI waits before moving to a newly predicted shot, with bounded variation and distinct difficulties', () => {
-  const delays = {};
-  for (const difficulty of ['easy', 'medium', 'hard']) {
-    const base = AIController.REACTION[difficulty];
-    delays[difficulty] = [];
-    for (let seed = 1; seed <= 30; seed++) {
-      const delay = reaction(seed, difficulty);
-      assert.ok(delay >= base * .8 && delay <= base * 1.2 + .005, JSON.stringify({ difficulty, delay }));
-      assert.equal(delay, reaction(seed, difficulty), 'Seeded checks remain reproducible.');
-      delays[difficulty].push(delay);
-    }
-    assert.ok(new Set(delays[difficulty]).size > 4, 'Reaction times must vary between shots/players.');
-  }
-  assert.ok(Math.min(...delays.easy) > Math.max(...delays.medium));
-  assert.ok(Math.min(...delays.medium) > Math.max(...delays.hard));
-});
-
-test('bounces do not restart reaction and each new racket contact starts a fresh response', () => {
-  const ai = new AIController(71), ball = new Ball();
-  const player = { id: 2, team: 1, lane: -1, x: 2.35, y: 3.6, velocity: { x: 0, y: 0 } };
-  ball.place(0, -2, 1); ball.launch({ x: 4, y: 8, z: 2 });
-  const context = { player, ball, difficulty: 'easy', phase: 'rally', end: 1, chaser: 2,
-    intercept: { x: 4.2, y: 2.5, z: 1 }, rules: { lastTeam: 0, service: false } };
-  assert.deepEqual(ai.sample(context, .01).move, { x: 0, y: 0 });
-  ball.advance(ball.position, ball.velocity, .4);
-  const ready = ai.sample(context, .01); assert.ok(Math.hypot(ready.move.x, ready.move.y) > 0);
-  ball.collide(ball.position, ball.velocity, true);
-  assert.deepEqual(ai.sample(context, .01).aim, ready.aim);
-  const current = ai.sample(context, .01).move;
-  ball.launch({ x: -4, y: 8, z: 2 }); context.intercept.x = -4;
-  const next = ai.sample(context, .01);
-  assert.deepEqual(next.move, current, 'Continue previous recovery instead of instantly following the new target.');
-  ball.advance(ball.position, ball.velocity, .4);
-  assert.ok(ai.sample(context, .01).move.x < 0);
-});
-
-test('only an unexpected mesh kick starts a brief new read, with a shorter adjustment on Hard', () => {
-  const delays = {};
-  for (const difficulty of ['easy', 'medium', 'hard']) {
+test('AI moves on a useful read immediately and takes reachable contacts during a new read', () => {
+  for (const difficulty of ['easy', 'medium', 'hard', 'extreme']) {
     const ai = new AIController(71), ball = new Ball();
-    const player = { id: 2, team: 1, lane: -1, x: 2.35, y: 3.6, velocity: { x: 0, y: 0 } };
-    ball.place(0, -2, 1); ball.launch({ x: 4, y: 8, z: 2 });
-    const context = { player, ball, difficulty, phase: 'rally', end: 1, chaser: 2,
-      intercept: { x: 4.2, y: 2.5, z: 1 }, rules: { lastTeam: 0, service: false } };
-    ai.sample(context, .005); ball.advance(ball.position, ball.velocity, .8);
-    ai.sample(context, .005);
-    ball.recordRebound('fence', 'x', false); ai.sample(context, .005);
-    assert.equal(ai.readingRebound, false, 'An anticipated mesh bounce does not require a second reaction.');
-    ball.recordRebound('fence', 'x', true); context.intercept.x = -4;
-    let delay = 0;
-    do {
-      assert.equal(ai.sample(context, .005).shot, null);
-      if (!ai.readingRebound) break;
-      assert.ok(ai.sample(context, .005).move.x > 0, 'Continue toward the previous stance while reading the kick.');
-      ball.advance(ball.position, ball.velocity, .005); delay += .005;
-    } while (delay < .3);
-    assert.ok(delay > 0 && delay < .25);
-    assert.ok(ai.sample(context, .005).move.x < 0, 'The adjusted plan becomes available after the read.');
-    delays[difficulty] = delay;
+    const player = { id: 2, team: 1, lane: -1, x: 2.35, y: 3.6, speed: 0, velocity: { x: 0, y: 0 } };
+    const rules = { lastTeam: 0, service: false };
+    const context = { player, ball, rules, difficulty, phase: 'rally', end: 1 };
+    ball.place(0, -2, 1);
+    ball.launch({ x: 4, y: 8, z: 2 });
+    assert.ok(ai.sample({ ...context, shadeX: 4 }, .005).move.x > 0);
+    assert.ok(ai.sample({ ...context, shadeX: 1 }, .005).move.x < 0);
+
+    ball.place(player.x - .72, player.y, 1);
+    ball.launch({ x: 0, y: 6, z: 1 });
+    ball.recordRebound('fence', 'x', true);
+    assert.ok(ai.returnShot(context), 'A close, legal ball can be played before a full read.');
+    assert.equal(ai.returnShot(context), null, 'The same player strikes the incoming ball only once.');
+    ball.launch({ x: 0, y: 6, z: 1 });
+    assert.ok(ai.returnShot(context), 'The previous swing does not impose a delay on a new return.');
   }
-  assert.ok(delays.easy > delays.medium && delays.medium > delays.hard, JSON.stringify(delays));
+});
+
+test('a prepared AI can hit a stronger overhead while an arriving ball still gets an immediate swing', () => {
+  const returns = prepared => {
+    const ai = new AIController(71), ball = new Ball();
+    const player = { id: 2, team: 1, lane: -1, x: 2, y: 4, speed: 0, velocity: { x: 0, y: 0 } };
+    const context = { player, ball, rules: { lastTeam: 0, service: false }, difficulty: 'hard',
+      phase: 'rally', end: 1, chaser: 2, intercept: { x: 2.72, y: 3.84, z: 2.5 }, contactManaged: true };
+    ball.place(2.72, 1, 2.5);
+    ball.launch({ x: 0, y: 1, z: 0 });
+    if (prepared) {
+      for (let frame = 0; frame < 60; frame++) {
+        ai.sample(context, 1 / 120);
+        ball.advance(ball.position, ball.velocity, 1 / 120);
+      }
+    }
+    ball.advance({ x: 2.72, y: 4, z: 2.5 }, ball.velocity, .01);
+    return ai.returnShot(context);
+  };
+  assert.ok(returns(true).charge > .65);
+  assert.equal(returns(false).charge, .13);
+});
+
+test('the early ball forecast comes from observed positions and is available sooner on Extreme', () => {
+  const ball = new Ball(), easy = new AIBallRead(), extreme = new AIBallRead();
+  ball.place(0, 1, 2);
+  ball.launch({ x: -9, y: -9, z: 8 }, 10);
+  const physics = { predict: model => [model] };
+  for (let frame = 0; frame <= 8; frame++) {
+    easy.observe(ball, 'easy');
+    extreme.observe(ball, 'extreme');
+    if (frame === 3) {
+      assert.deepEqual(easy.forecast(ball, 1, 0, physics).path, []);
+      assert.ok(extreme.forecast(ball, 1, 0, physics).velocity.y > 0);
+    }
+    if (frame < 8) ball.advance({ x: frame * .02, y: 1 + (frame + 1) * .1, z: 2 }, ball.velocity, .02);
+  }
+  const read = easy.forecast(ball, 1, 0, physics);
+  assert.ok(read.velocity.x > 0 && read.velocity.y > 0, 'Use observed displacement despite the different internal velocity.');
+  assert.equal(read.path[0].spin.top, 0);
+  easy.bounce('glass');
+  easy.observe(ball, 'easy');
+  assert.deepEqual(easy.forecast(ball, 1, 0, physics).path, []);
+});
+
+test('a contact reachable while moving toward it can be out of reach when the defender must reverse', () => {
+  const player = { id: 2, x: 2, y: 6.5, lane: -1, controller: { kind: 'ai' } };
+  const ball = new Ball();
+  const point = { x: 2.72, y: 7.65, z: 1, time: .30 };
+  const read = { path: [point], difficulty: 'easy' };
+  const planner = new InterceptionPlanner();
+  const choose = y => planner.choose([{ ...player, velocity: { x: 0, y } }], [], ball, 1, () => read);
+  assert.equal(choose(3.8).bestReachable?.intercept, point);
+  assert.equal(choose(-3.8).bestReachable, null);
 });

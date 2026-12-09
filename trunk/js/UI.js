@@ -15,9 +15,15 @@ export default class UI {
     this.#resizeObserver.observe(this.#get('court')); this.#layout();
     this.#bind(); this.#syncSettings(); this.#update();
     game.on('tick', () => this.#update());
+    game.on('menu', () => this.#openMenu());
     game.on('pause', paused => {
       if (paused && !this.#switchingDialog && !this.#get('guide-dialog').open) this.#openMenu();
       if (!paused && this.#get('menu-dialog').open) this.#get('menu-dialog').close();
+    });
+    game.on('leave', () => {
+      for (const id of ['menu-dialog', 'guide-dialog']) if (this.#get(id).open) this.#get(id).close();
+      this.#returnToMenu = false;
+      this.#get('play-button').focus({ preventScroll: true });
     });
     settings.onChange(() => this.#syncSettings());
     game.input.bindTouch(this.#get('touch-stick'), { hit: this.#get('touch-hit') }, this.#get('touch-move'));
@@ -55,6 +61,7 @@ export default class UI {
     });
     this.#get('again-button').addEventListener('click', () => this.#start());
     this.#get('restart-button').addEventListener('click', () => this.#start());
+    for (const id of ['leave-button', 'finish-leave-button']) this.#get(id).addEventListener('click', () => this.#game.leave());
     for (const id of ['menu-button', 'phone-menu']) this.#get(id).addEventListener('click', () => { this.#game.pause(); this.#openMenu(); });
     this.#get('resume-button').addEventListener('click', () => this.#closeMenu());
     this.#get('menu-dialog').addEventListener('cancel', event => { event.preventDefault(); this.#closeMenu(); });
@@ -72,8 +79,13 @@ export default class UI {
     playerName.maxLength = Settings.PLAYER_NAME_LIMIT;
     playerName.addEventListener('input', () => this.#settings.set('playerName', playerName.value));
     playerName.addEventListener('blur', () => { playerName.value = this.#settings.get('playerName'); });
-    for (const id of ['welcome-side', 'menu-side']) this.#get(id).addEventListener('change', event => this.#settings.set('playerSide', event.target.value));
-    for (const id of ['welcome-difficulty', 'menu-difficulty']) this.#get(id).addEventListener('change', event => this.#settings.set('difficulty', event.target.value));
+    for (const [name, setting] of Object.entries({
+      side: 'playerSide', difficulty: 'difficulty', 'partner-difficulty': 'partnerDifficulty', participation: 'participation'
+    })) {
+      for (const prefix of ['welcome', 'menu']) {
+        this.#get(`${prefix}-${name}`).addEventListener('change', event => this.#settings.set(setting, event.target.value));
+      }
+    }
     this.#get('first-person-setting').addEventListener('change', event => this.#settings.set('firstPerson', event.target.value === 'on'));
     this.#get('volume-setting').addEventListener('input', event => {
       this.#settings.set('volume', Number(event.target.value) / 100);
@@ -123,10 +135,11 @@ export default class UI {
   }
   #openMenu() {
     if (this.#get('menu-dialog').open || this.#get('guide-dialog').open) return;
-    this.#text('menu-title', this.#game.phase === 'ready' ? 'Set your own tide.' : 'At your own tide.');
+    const ready = this.#game.phase === 'ready';
+    this.#text('menu-title', ready ? 'Set your own tide.' : 'At your own tide.');
     const intro = this.#get('menu-dialog').querySelector('.dialog-intro');
-    intro.textContent = this.#game.phase === 'ready' ? 'Make yourself at home in the lagoon.' : 'Your game is paused. The fish can wait.';
-    this.#text('resume-button', this.#game.phase === 'ready' ? 'Back to the lagoon' : 'Back to the court');
+    intro.textContent = ready ? 'Make yourself at home in the lagoon.' : 'Your game is paused. The fish can wait.';
+    this.#text('resume-button', ready ? 'Back to the lagoon' : 'Back to the court');
     this.#get('menu-dialog').showModal();
   }
   #closeMenu() { this.#get('menu-dialog').close(); this.#game.resume(); this.#focusCourt(); }
@@ -159,16 +172,26 @@ export default class UI {
   }
   #syncSettings() {
     const difficulty = this.#settings.get('difficulty');
-    const { assistance, aiDifficulty, ballSpeed, bodyHits } = this.#settings.preset;
-    for (const id of ['welcome-difficulty', 'menu-difficulty']) this.#get(id).value = difficulty;
-    this.#text('difficulty-description', `${assistance === 'precise' ? 'Precise' : 'Balanced'} assistance · ${aiDifficulty} AI · ${ballSpeed.toFixed(2)}× ball speed · Body hits ${bodyHits ? 'on' : 'off'}`);
+    const { assistance, swingBuffer, aiDifficulty, ballSpeed, bodyHits } = this.#settings.preset;
+    const participation = this.#settings.get('participation'), watchNext = participation === 'watch';
+    for (const prefix of ['welcome', 'menu']) {
+      this.#get(`${prefix}-difficulty`).value = difficulty;
+      this.#get(`${prefix}-partner-difficulty`).value = this.#settings.get('partnerDifficulty');
+      this.#get(`${prefix}-participation`).value = participation;
+      this.#get(`${prefix}-side`).value = this.#settings.get('playerSide');
+      this.#show(`${prefix}-side-row`, !watchNext);
+    }
+    this.#text('welcome-partner-label', watchNext ? 'Reef Club AI level' : 'Partner AI level');
+    this.#text('menu-partner-label', watchNext ? 'REEF CLUB AI LEVEL' : 'PARTNER AI LEVEL');
+    this.#text('play-label', watchNext ? 'Watch the game' : 'Enter the court');
+    const timing = watchNext ? '' : ` · Swing window ${Math.round(swingBuffer * 1000)} ms`;
+    this.#text('difficulty-description', `${assistance === 'precise' ? 'Precise' : 'Balanced'} assistance${timing} · ${aiDifficulty} AI${watchNext ? ' for Tidebreakers' : ''} · ${ballSpeed.toFixed(2)}× ball speed · Body hits ${bodyHits ? 'on' : 'off'}`);
     document.querySelectorAll('input[name="mode"]').forEach(input => input.checked = input.value === this.#settings.get('mode'));
     this.#get('menu-mode').value = this.#settings.get('mode');
     const playerName = this.#get('menu-player-name');
     if (document.activeElement !== playerName) playerName.value = this.#settings.get('playerName');
     this.#text('guide-body-hits', bodyHits ? 'Fin and tail-edge passes are forgiving, but a direct body hit still loses the point.' : 'Body-hit faults are off: the ball passes through every fish. Racket contacts still count.');
     this.#text('guide-body-rule', bodyHits ? 'A body touch loses the point.' : 'Body touches are ignored while body-hit faults are off.');
-    for (const id of ['welcome-side', 'menu-side']) this.#get(id).value = this.#settings.get('playerSide');
     this.#get('volume-setting').value = this.#settings.get('volume') * 100;
     const muted = !this.#settings.get('sound');
     this.#get('menu-sound').value = muted ? 'off' : 'on';
@@ -183,15 +206,18 @@ export default class UI {
     const arcade = ready ? this.#settings.get('mode') === 'arcade' : score.mode === 'arcade';
     const players = game.players;
     const phone = game.phoneLayout;
+    const spectating = game.spectating;
     const firstPerson = game.firstPerson, available = game.firstPersonAvailable;
     const firstPersonSetting = this.#get('first-person-setting');
-    firstPersonSetting.value = firstPerson ? 'on' : 'off';
-    firstPersonSetting.disabled = !available;
+    firstPersonSetting.value = (spectating ? this.#settings.get('firstPerson') : firstPerson) ? 'on' : 'off';
+    firstPersonSetting.disabled = !available || spectating;
     this.#get('game-shell').classList.toggle('first-person-active', firstPerson && !ready);
+    this.#get('game-shell').classList.toggle('spectating', spectating);
     const viewHelp = firstPerson
       ? `Movement follows your view. Drag sideways between returns. ${phone ? 'Double-tap the court' : 'Press R'} to center.`
       : 'Play at your fish\'s eye level.';
-    this.#text('first-person-description', available ? viewHelp : 'First person needs WebGL. The overhead view is active.');
+    this.#text('first-person-description', spectating ? 'Watch mode uses the overhead view.' :
+      available ? viewHelp : 'First person needs WebGL. The overhead view is active.');
     this.#text('guide-movement', firstPerson ? 'The camera follows your ball. Drag sideways between returns. Up moves in the direction you are looking. Shot aim uses left and right as seen facing the net.'
       : phone ? 'Use the left joystick to move. Hold HIT to stop; the joystick then aims. Your team stays at the bottom.'
         : 'Move into position first. Space stops you; directions then aim the shot. Toward and away are relative to the net, even after changing ends.');
@@ -204,21 +230,26 @@ export default class UI {
     this.#text('guide-partner-name', `${players[1].name}, the gold fish,`);
     const perspective = firstPerson ? `You play ${players[0].name} in first person. Movement follows the view. The camera tracks your ball. Drag sideways between returns.`
       : `You are ${players[0].name}, the orange fish with the lime ring.`;
-    this.#get('court').setAttribute('aria-label', `Underwater padel court. ${perspective} ${phone ? 'Move with the joystick. Hold HIT to stop and aim. Release to swing.' : 'Move with WASD or arrows. Press Space to stop and aim. Up selects attack and Down selects defense. Release Space to swing.'}`);
+    this.#get('court').setAttribute('aria-label', spectating ? 'Underwater padel court. Watching Reef Club and Tidebreakers play.' :
+      `Underwater padel court. ${perspective} ${phone ? 'Move with the joystick. Hold HIT to stop and aim. Release to swing.' : 'Move with WASD or arrows. Press Space to stop and aim. Up selects attack and Down selects defense. Release Space to swing.'}`);
     document.body.classList.toggle('welcoming', ready);
     this.#show('welcome', ready); this.#show('court-label', ready); this.#show('landing-note', ready);
-    this.#show('touch-controls', !ready && !finished);
+    this.#show('leave-button', !ready);
+    this.#show('touch-controls', !ready && (spectating ? phone : !finished));
+    this.#show('touch-move', !spectating);
+    this.#show('touch-hits', !spectating);
     this.#get('score-wrap').classList.toggle('arcade', arcade);
     this.#text('score-mode', arcade ? 'ARCADE' : score.tieBreak ? 'TIE-BREAK' : 'MATCH');
     this.#text('score-format', arcade ? 'FIRST TO 11 · WIN BY 2' : 'BEST OF 3 · ADVANTAGE');
     for (const team of [0, 1]) {
-      const roster = players.filter(player => player.team === team).map(player => `${player.name}${player.id === 0 ? ' (you)' : ''}`).join(' + ');
+      const roster = players.filter(player => player.team === team).map(player => `${player.name}${player.id === 0 && !spectating ? ' (you)' : ''}`).join(' + ');
       this.#text(`roster-${team}`, roster);
       this.#get(`roster-${team}`).parentElement.title = roster;
       this.#text(`points-${team}`, score.pointText(team)); this.#text(`games-${team}`, score.games[team]); this.#text(`sets-${team}`, score.sets[team]);
       this.#get(`serve-${team}`).classList.toggle('active', game.players[score.server]?.team === team && !finished);
     }
     this.#get('score-wrap').setAttribute('aria-label', `Score. Reef Club ${score.pointText(0)}, Tidebreakers ${score.pointText(1)}. Games ${score.games.join(' to ')}. Sets ${score.sets.join(' to ')}.`);
+    this.#text('phone-score-label', spectating ? 'REEF · TIDE' : 'YOU · THEM');
     this.#text('phone-score-points', `${score.pointText(0)} : ${score.pointText(1)}`);
     this.#text('phone-score-detail', arcade ? 'ARCADE' : `G ${score.games.join('–')} · S ${score.sets.join('–')}`);
     this.#get('phone-score').setAttribute('aria-label', this.#get('score-wrap').getAttribute('aria-label'));
@@ -236,19 +267,20 @@ export default class UI {
     }
     const serving = game.phase === 'serve', server = game.players[score.server];
     this.#get('play-hint').classList.toggle('serving', serving);
-    const showRallyTip = game.phase === 'rally' && game.time < 22;
+    const showRallyTip = !spectating && game.phase === 'rally' && game.time < 22;
     this.#show('play-hint', !finished && !ready && (serving || showRallyTip));
     if (serving) {
       const human = server.controller.kind !== 'ai';
       const prompt = human ? (game.serveToss >= 0 ? 'Bounce. Breathe. Serve.' : `${server.name}, your serve.`) : `${server.name} is serving.`;
       this.#text('hint-main', game.serveAttempt === 2 ? `Second serve · ${prompt}` : prompt);
-      this.#text('hint-detail', human ? 'Choose placement and loft. Full charge serves automatically.' : `${game.players[game.rules.receiver].name} receives · Get ready`);
+      this.#text('hint-detail', human ? 'Choose placement and loft. Full charge serves automatically.' :
+        `${game.players[game.rules.receiver].name} receives${spectating ? '' : ' · Get ready'}`);
     } else if (showRallyTip) {
       this.#text('hint-main', game.rules.lastTeam === 0 ? 'Move up together. Read the return.' : 'Get beside the ball. Release to swing.');
       this.#text('hint-detail', firstPerson ? `Hold ${phone ? 'HIT' : 'Space'} to aim. Up attacks, down defends.` : 'Aim toward the net to attack, or away to defend.');
     }
     const hit = this.#get('touch-hit');
-    hit.disabled = game.paused || !['serve', 'rally'].includes(game.phase) || (serving && (server.controller.kind !== 'human' || game.serveToss >= 0));
+    hit.disabled = spectating || game.paused || !['serve', 'rally'].includes(game.phase) || (serving && (server.controller.kind !== 'human' || game.serveToss >= 0));
     if (hit.disabled) game.input.cancelTouchShots();
     const charge = ChargeIndicator.state(game), status = this.#get('shot-charge-status');
     status.hidden = !charge;
@@ -266,13 +298,14 @@ export default class UI {
     hit.setAttribute('aria-label', charge ? `${charge.label}${charge.shotLabel ? `, ${charge.shotLabel}` : ''}, ${Math.round(charge.charge * 100)} percent. Release to swing.` : 'Hold to stop and aim. Release to hit.');
     this.#text('touch-stick-label', game.input.preparing ? 'AIM' : serving ? 'PLACE SERVE' : 'MOVE');
     this.#text('touch-instruction', serving ? 'Left/right: placement. Up: flat. Down: high. Hold SERVE for power.' : game.input.preparing ? 'Up: attack. Down: defense. Center: neutral. Release HIT to swing.' : 'Move into position. Hold HIT, aim, release.');
-    this.#text('rally-count', `${game.stats.rally} SHOT RALLY · ${this.#settings.get('difficulty').toUpperCase()}`);
+    this.#text('rally-count', `${game.stats.rally} SHOT RALLY · ${spectating ? 'WATCHING' : this.#settings.get('difficulty').toUpperCase()}`);
     this.#show('finish-panel', finished && !game.rallyCall?.remaining);
     if (finished) {
       this.#text('finish-title', message?.title || 'That’s a match.');
       const result = arcade ? `${score.points[0]}–${score.points[1]}` : score.history.map(set => set.join('–')).join('  /  ');
       const winners = players.filter(player => player.team === score.winner).map(player => player.name).join(' & ');
-      this.#text('finish-detail', `${result} · ${winners} take the win. ${score.winner === 0 ? 'Well played.' : 'There’s always another tide.'}`);
+      const aside = spectating ? '' : score.winner === 0 ? ' Well played.' : ' There’s always another tide.';
+      this.#text('finish-detail', `${result} · ${winners} take the win.${aside}`);
       this.#text('finish-rallies', game.stats.rallies); this.#text('finish-rally', game.stats.bestRally); this.#text('finish-hits', game.stats.hits);
     }
   }

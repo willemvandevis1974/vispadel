@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import AIController from '../js/AIController.js';
+import AIShotTactics from '../js/AIShotTactics.js';
+import MathUtils from '../js/MathUtils.js';
 import InterceptionPlanner from '../js/InterceptionPlanner.js';
 import PhysicsWorld from '../js/PhysicsWorld.js';
 import ServePlanner from '../js/ServePlanner.js';
@@ -10,6 +12,58 @@ import Player from '../js/Player.js';
 import Scoreboard from '../js/Scoreboard.js';
 import RallyRules from '../js/RallyRules.js';
 import ShotSelector from '../js/ShotSelector.js';
+
+test('AI tactics increasingly find the open lane while keeping other returns possible', () => {
+  for (const end of [-1, 1]) for (const openSide of [-1, 1]) {
+    let previous = 0;
+    for (const difficulty of ['easy', 'medium', 'hard', 'extreme']) {
+      const court = new Court(), physics = new PhysicsWorld(court), shots = new ShotSelector(23);
+      const tactics = new AIShotTactics(shots, physics, MathUtils.seeded(73));
+      const ball = new Ball(); ball.place(0, end * 4, .95); ball.launch({ x: 0, y: end * 2, z: 0 });
+      const player = { id: 1, team: 0, x: -openSide * .72, y: end * 4, speed: 0,
+        controller: { kind: 'ai', contactPressure: () => 0 } };
+      const opponents = [3.7, 2.8].map((x, i) => ({ x: -openSide * x, y: -end * (5 + i * 2),
+        velocity: { x: 0, y: 0 }, maxSpeed: 4.4 }));
+      const rules = { lastTeam: 1, bounces: 1, wallRebound: false };
+      const context = { player, ball, rules, end, difficulty, opponents };
+      let openBounces = 0, otherBounces = 0;
+      for (let i = 0; i < 240; i++) {
+        const original = { type: 'attack', charge: .13, aim: { x: [-.7, 0, .7][i % 3], y: -end * .3 } };
+        const command = tactics.choose(original, context);
+        const shot = shots.choose(player, ball, rules, command, end, 'balanced', { difficulty, opponents });
+        const flight = new Ball(); flight.place(ball.x, ball.y, ball.z); flight.launch(shot.velocity, shot.spin);
+        let bounce = null;
+        const liveRules = { floor: (x, y) => { bounce = { x, y }; }, net() {}, wall() {}, out() {} };
+        for (let frame = 0; frame < 360 && !bounce; frame++) if (physics.step(flight, liveRules, 1 / 120)) break;
+        if (bounce?.y * end < 0) {
+          if (bounce.x * openSide > 1.5) openBounces++;
+          else otherBounces++;
+        }
+      }
+      const diagnostic = JSON.stringify({ end, openSide, difficulty, openBounces, otherBounces, previous });
+      assert.ok(openBounces > previous && otherBounces > 10, diagnostic);
+      previous = openBounces;
+    }
+  }
+});
+
+test('tactical previews preserve shot variation and pressure preserves the defensive return', () => {
+  const shots = new ShotSelector(23), control = new ShotSelector(23);
+  const tactics = new AIShotTactics(shots, new PhysicsWorld(new Court()), () => .9);
+  const ball = new Ball(); ball.place(0, 4, .95); ball.launch({ x: 0, y: 2, z: 0 });
+  let pressure = .8;
+  const player = { id: 1, team: 0, x: -.72, y: 4, speed: 0,
+    controller: { kind: 'ai', contactPressure: () => pressure } };
+  const rules = { lastTeam: 1, bounces: 1, wallRebound: false };
+  const command = { type: 'defense', charge: .55, aim: { x: .6, y: -.3 } };
+  const opponents = [{ x: -2, y: -5, velocity: { x: 0, y: 0 }, maxSpeed: 4.4 }];
+  const context = { player, ball, rules, end: 1, difficulty: 'extreme', opponents };
+  assert.equal(tactics.choose(command, context), command);
+  pressure = 0;
+  const candidate = tactics.choose(command, context);
+  assert.deepEqual(shots.choose(player, ball, rules, candidate, 1, 'balanced', context),
+    control.choose(player, ball, rules, candidate, 1, 'balanced', context));
+});
 
 test('AI occasionally chooses full cross-court aim and reaches side glass after a legal bounce', () => {
   for (const difficulty of ['easy', 'medium', 'hard']) for (const end of [-1, 1]) for (const side of [-1, 1]) {
@@ -190,7 +244,7 @@ test('AI lets a fast ball pass, avoids a body touch, and returns it after the ac
     const score=new Scoreboard();if(end===1)for(let i=0;i<4;i++)score.award(0);
     const court=new Court(),rules=new RallyRules(court,score),ball=new Ball(),x=-end*lane*2;
     const player=new Player({id:0,team:0,lane,name:'Test',sprite:'pip',controller:new AIController(71)});
-    player.place(x+Math.sign(x)*.72,end*7);
+    player.place(x+Math.sign(x)*1.35,end*7);
     rules.beginServe({id:2,team:1},-x,0);rules.floor(x,end*5);
     rules.hit(player,{y:end*5});rules.hit({id:2,team:1},{y:-end*5});rules.floor(x,end*4);
     ball.place(x,end*5,.8);ball.launch({x:0,y:end*9,z:3});

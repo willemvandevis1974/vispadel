@@ -1,16 +1,9 @@
 import MathUtils from './MathUtils.js';
 import Court from './Court.js';
+import AIProfile from './AIProfile.js';
 
 /** Shared contact demands and physical mishits; never changes a rally ruling. */
 export default class ShotContactError {
-  static LEVELS = Object.freeze({
-    // Mishit chances, calibrated against physical point losses in the tests.
-    easy: Object.freeze({ pressured: .20, severe: .48, fence: .54 }),
-    medium: Object.freeze({ pressured: .115, severe: .275, fence: .37 }),
-    hard: Object.freeze({ pressured: .055, severe: .15, fence: .30 })
-  });
-  static FENCE_READ_TIME = Object.freeze({ easy: .16, medium: .11, hard: .07 });
-
   static demands(player, ball, rules = {}) {
     const velocity = ball.actualVelocity ?? ball.velocity ?? { x: 0, y: 0, z: 0 };
     const pace = Math.hypot(velocity.x, velocity.y, velocity.z);
@@ -42,7 +35,7 @@ export default class ShotContactError {
   }
 
   static probability(severity, difficulty = 'easy') {
-    const level = this.LEVELS[difficulty] ?? this.LEVELS.easy;
+    const level = AIProfile.forDifficulty(difficulty);
     if (severity <= .25) return 0;
     if (severity < .6) return level.pressured * (severity - .25) / .35;
     return MathUtils.lerp(level.pressured, level.severe, MathUtils.clamp((severity - .6) / .3, 0, 1));
@@ -51,7 +44,7 @@ export default class ShotContactError {
   static apply(velocity, { player, ball, rules, command, pressure = 0, difficulty = 'easy', assistance = .48, seed = 23 }) {
     const severity = this.severity(player, ball, rules, pressure, command);
     const ai = player.controller?.kind === 'ai';
-    const level = this.LEVELS[ai ? difficulty : 'easy'] ?? this.LEVELS.easy;
+    const level = AIProfile.forDifficulty(ai ? difficulty : 'easy');
     const mesh = this.demands(player, ball, rules).fence;
     const fenceChance = level.fence * MathUtils.clamp((mesh - .1) / .5, 0, 1);
     const chance = Math.max(this.probability(severity, ai ? difficulty : 'easy'), fenceChance);

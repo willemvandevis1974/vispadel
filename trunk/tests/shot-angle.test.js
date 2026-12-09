@@ -100,9 +100,9 @@ test('clean partial sideways and diagonal aim still offer 10–20% more angle at
   assert.equal(drive(0).velocity.x, 0, 'Straight aim stays straight.');
 });
 
-test('full sideways keyboard aim bounces before reaching the opposing side glass at either charge', () => {
-  for (const end of [-1, 1]) for (const side of [-1, 1]) {
-    for (const assistance of ['precise', 'balanced']) for (const depth of [5, 7]) for (const charge of [.35, 1]) {
+test('full sideways keyboard aim reaches side glass at either charge even off the sweet spot', () => {
+  for (const end of [-1, 1]) for (const side of [-1, 1]) for (const assistance of ['precise', 'balanced']) {
+    for (const depth of [5, 7]) for (const charge of [.35, 1]) for (const contact of [.72, 1.05]) {
       globalThis.window = new EventTarget(); globalThis.document = new EventTarget();
       const view = new CourtView(); view.update(end);
       const input = new InputManager(() => {}, () => {}, () => true, view), controller = new KeyboardController(input);
@@ -115,7 +115,7 @@ test('full sideways keyboard aim bounces before reaching the opposing side glass
         const court = new Court(), score = new Scoreboard(), ball = new Ball(), events = [];
         if (end === 1) for (let i = 0; i < 4; i++) score.award(0);
         const rules = new RallyRules(court, score);
-        ball.place(player.x - side * .72, player.y, 1);
+        ball.place(player.x - side * contact, player.y, 1);
         rules.beginServe({ id: 2, team: 1 }, 2.5, 0); rules.floor(-2, end * 5);
         const context = { player, ball, phase: 'rally', end };
         key('keydown', 'Space'); key('keydown', side * view.sign > 0 ? 'ArrowRight' : 'ArrowLeft');
@@ -126,9 +126,9 @@ test('full sideways keyboard aim bounces before reaching the opposing side glass
         rules.hit(player, ball, shot.name); ball.launch(shot.velocity, shot.spin);
         const physics = new PhysicsWorld(court, (type, point) => events.push({ type, ...point }), () => .9);
         for (let i = 0; i < 600 && !rules.result && events.length < 2; i++) physics.step(ball, rules, 1 / 120);
-        const diagnostic = JSON.stringify({ end, side, assistance, depth, charge, events });
+        const diagnostic = JSON.stringify({ end, side, assistance, depth, charge, contact, events });
         assert.deepEqual(events.map(event => event.type), ['bounce', 'glass'], diagnostic);
-        assert.ok(events[0].x * side > 4.2 && events[0].y * end < 0, diagnostic);
+        assert.ok(events[0].x * side > (contact === .72 ? 4.2 : 3.8) && events[0].y * end < 0, diagnostic);
         assert.equal(events[1].axis, 'x', diagnostic);
         assert.ok(events[1].x * side > 4.9 && events[1].y * end <= -6, diagnostic);
         assert.equal(rules.result, null, diagnostic);
@@ -164,15 +164,15 @@ test('ordinary groundstrokes and volleys reach the mesh from central and crossco
   }
 });
 
-test('soft Rulo overheads from midcourt bounce legally before reaching the opposing fence', () => {
-  for (const end of [-1, 1]) for (const side of [-1, 1]) for (const x of [0, -side * 2.5, side * 2.5]) {
+test('midcourt Rulos bounce before reaching the fence across playable contact distances', () => {
+  for (const end of [-1, 1]) for (const side of [-1, 1]) for (const x of [0, -side * 2.5, side * 2.5, side * 3.8]) {
     for (const depth of [4.5, 5, 5.5]) for (const height of [1.85, 2.4, 3.1]) {
-      for (const assistance of ['precise', 'balanced']) {
+      for (const assistance of ['precise', 'balanced']) for (const contact of [.72, .9, 1.05]) {
         const court = new Court(), score = new Scoreboard(), ball = new Ball(), events = [];
         if (end === 1) for (let i = 0; i < 4; i++) score.award(0);
         const rules = new RallyRules(court, score);
         ball.place(x, end * depth, height);
-        const player = { id: 0, team: 0, x: x - side * .9, y: ball.y, speed: 0 };
+        const player = { id: 0, team: 0, x: x - side * contact, y: ball.y, speed: 0 };
         rules.beginServe({ id: 2, team: 1 }, 2.5, 0); rules.floor(-2, end * 5);
         const shot = new ShotSelector(23).choose(player, ball, rules,
           { type: 'attack', charge: .3, aim: { x: side * Math.SQRT1_2, y: -end * Math.SQRT1_2 } }, end, assistance);
@@ -184,7 +184,7 @@ test('soft Rulo overheads from midcourt bounce legally before reaching the oppos
         for (let i = 0; i < 600 && !rules.result && events.length < 2; i++) {
           elapsed += 1 / 120; physics.step(ball, rules, 1 / 120);
         }
-        const diagnostic = JSON.stringify({ end, side, x, depth, height, assistance, events, result: rules.result });
+        const diagnostic = JSON.stringify({ end, side, x, depth, height, assistance, contact, events, result: rules.result });
         assert.equal(shot.name, 'Rulo', diagnostic);
         assert.deepEqual(events.map(event => event.type), ['bounce', 'fence'], diagnostic);
         assert.ok(events.every(event => event.y * end < 0), diagnostic);

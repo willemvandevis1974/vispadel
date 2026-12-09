@@ -1,13 +1,14 @@
 const PRESETS = Object.freeze({
-  easy: Object.freeze({ assistance: 'balanced', aiDifficulty: 'easy', ballSpeed: 1, bodyHits: false }),
-  medium: Object.freeze({ assistance: 'balanced', aiDifficulty: 'medium', ballSpeed: 1.10, bodyHits: false }),
-  hard: Object.freeze({ assistance: 'balanced', aiDifficulty: 'hard', ballSpeed: 1.20, bodyHits: true }),
-  extreme: Object.freeze({ assistance: 'precise', aiDifficulty: 'hard', ballSpeed: 1.30, bodyHits: true })
+  easy: Object.freeze({ assistance: 'balanced', swingBuffer: .20, aiDifficulty: 'easy', ballSpeed: 1, bodyHits: false }),
+  medium: Object.freeze({ assistance: 'balanced', swingBuffer: .16, aiDifficulty: 'medium', ballSpeed: 1.10, bodyHits: false }),
+  hard: Object.freeze({ assistance: 'balanced', swingBuffer: .12, aiDifficulty: 'hard', ballSpeed: 1.20, bodyHits: true }),
+  extreme: Object.freeze({ assistance: 'precise', swingBuffer: .08, aiDifficulty: 'extreme', ballSpeed: 1.30, bodyHits: true })
 });
 
 export default class Settings {
   static PLAYER_NAME_LIMIT = 24;
-  #values = { mode: 'arcade', difficulty: 'easy', playerName: '', playerSide: 'right', firstPerson: false, sound: true, volume: 0.65 };
+  #values = { mode: 'arcade', participation: 'play', difficulty: 'easy', partnerDifficulty: 'match',
+    playerName: '', playerSide: 'right', firstPerson: false, sound: true, volume: 0.65 };
   #listeners = new Set();
   #storage;
   constructor(storage = globalThis.localStorage) {
@@ -18,6 +19,7 @@ export default class Settings {
     } catch { /* Storage is optional (private browsing and local file previews). */ }
   }
   get preset() { return PRESETS[this.#values.difficulty]; }
+  get partnerDifficulty() { return (PRESETS[this.#values.partnerDifficulty] ?? this.preset).aiDifficulty; }
   get(key) { return this.#values[key]; }
   set(key, value) {
     if (!this.#assign(key, value)) return;
@@ -34,6 +36,8 @@ export default class Settings {
   }
   #valid(key, value) {
     if (key === 'difficulty') return typeof value === 'string' && Object.hasOwn(PRESETS, value);
+    if (key === 'partnerDifficulty') return value === 'match' || (typeof value === 'string' && Object.hasOwn(PRESETS, value));
+    if (key === 'participation') return ['play', 'watch'].includes(value);
     if (key === 'mode') return ['arcade', 'match'].includes(value);
     if (key === 'playerName') return typeof value === 'string' && value.length <= Settings.PLAYER_NAME_LIMIT && !/[\r\n]/.test(value);
     if (key === 'playerSide') return ['left', 'right'].includes(value);

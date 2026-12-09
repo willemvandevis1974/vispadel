@@ -13,7 +13,7 @@ function contact({ end = 1, pace = 18, age = .28, speed = 4.4, distance = .72, d
   const player = { id: 2, team: 1, x: 0, y: end * 4, speed,
     velocity: { x: 0, y: away ? -end * speed : end * speed }, controller: { kind: 'ai' } };
   ball.place(distance, end * 4, 1.3); ball.launch({ x: 0, y: end * pace, z: 0 });
-  pressure.observe(player, ball, AIController.REACTION[difficulty]);
+  pressure.observe(player, ball, AIController.SETUP_TIME[difficulty]);
   ball.advance(ball.position, ball.velocity, age);
   player.controller.contactPressure = () => pressure.evaluate(player, ball, difficulty);
   return { player, ball, pressure, value: () => pressure.evaluate(player, ball, difficulty) };
@@ -137,9 +137,9 @@ test('pressure is reassessed at actual contact, stays deterministic, and surface
   const fixture = contact({ speed: 0 }), { player, ball, pressure } = fixture;
   const before = fixture.value();
   assert.equal(fixture.value(), before);
-  pressure.observe(player, ball, .25); assert.equal(fixture.value(), before);
+  pressure.observe(player, ball, AIController.SETUP_TIME.easy); assert.equal(fixture.value(), before);
   ball.collide(ball.position, { x: 0, y: 4, z: 0 });
-  pressure.observe(player, ball, .25);
+  pressure.observe(player, ball, AIController.SETUP_TIME.easy);
   assert.ok(fixture.value() < before - .3, 'A slowing rebound can relieve pressure.');
   ball.advance(ball.position, ball.velocity, .8);
   assert.equal(fixture.value(), 0, 'Extra preparation time makes the same contact comfortable.');
